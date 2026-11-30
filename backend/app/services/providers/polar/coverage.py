@@ -40,16 +40,16 @@ TIMESERIES: frozenset[SeriesType] = frozenset(
         *PHYSICAL_INFO_SERIES.values(),  # /v3/users/physical-info
         *EXERCISE_SESSION_SERIES.values(),  # /v3/exercises (session values)
         *TRAINING_LOAD_PRO_SERIES.values(),  # /v3/exercises training_load_pro (session values)
-        SeriesType.heart_rate,  # /v3/users/sleep + /v3/users/continuous-heart-rate + /v3/users/wrist-ecg
-        # /v3/users/nightly-recharge 5-min windows + /v3/users/spo2 + /v3/users/wrist-ecg
+        SeriesType.heart_rate,  # /v3/users/sleep + /v3/users/continuous-heart-rate + /v3/users/biosensing/ecg
+        # /v3/users/nightly-recharge 5-min windows + biosensing/spo2 + biosensing/ecg
         SeriesType.heart_rate_variability_rmssd,
         SeriesType.respiratory_rate,  # /v3/users/nightly-recharge
         SeriesType.rr_interval,  # v4 training-sessions rrSamples, else /v3/exercises sample type 11
         SeriesType.pulse_to_pulse_interval,  # v4 /ppi-samples (optical, not ECG)
-        SeriesType.oxygen_saturation,  # /v3/users/spo2
-        SeriesType.skin_temperature,  # /v3/users/sleep-skin-temperature + /v3/users/body-temperature (SKIN)
-        SeriesType.skin_temperature_deviation,  # /v3/users/sleep-skin-temperature (deviation_from_baseline)
-        SeriesType.body_temperature,  # /v3/users/body-temperature (CORE)
+        SeriesType.oxygen_saturation,  # /v3/users/biosensing/spo2
+        SeriesType.skin_temperature,  # /v3/users/biosensing/skintemperature + biosensing/bodytemperature (SKIN)
+        SeriesType.skin_temperature_deviation,  # /v3/users/biosensing/skintemperature (deviation_from_baseline)
+        SeriesType.body_temperature,  # /v3/users/biosensing/bodytemperature (CORE)
     }
 )
 

@@ -1,9 +1,9 @@
 {
   "version": "0.1.0",
-  "commit": "96ec21d6",
+  "commit": "8d49ff97",
   "branch": "claude/eloquent-mendel-9a5aa3",
-  "updatedAt": "2026-11-18T11:29:27-05:00",
-  "stampedAt": "2026-11-20T14:24:38Z",
-  "upstreamCommit": "f0ab04ad",
-  "upstreamUpdatedAt": "2026-11-17T17:25:09+01:00"
+  "updatedAt": "2026-11-20T15:43:06-05:00",
+  "stampedAt": "2026-11-30T15:41:04Z",
+  "upstreamCommit": "3dd1eac0",
+  "upstreamUpdatedAt": "2026-11-20T13:10:18+01:00"
 }
