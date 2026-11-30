@@ -1,7 +1,8 @@
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Index
-from sqlalchemy.orm import Mapped
+from sqlalchemy import Index, func
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import BaseDbModel
 from app.mappings import (
@@ -39,6 +40,9 @@ class DeviceHistory(BaseDbModel):
     )
 
     id: Mapped[PrimaryKey[UUID]]
+    # The wall clock, not now(): now() is the transaction's start, so the events one
+    # request writes would all share it and "newest first" would order them at random.
+    created_at: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
     user_id: Mapped[FKUser]
     device_id: Mapped[FKDeviceOptional]
     data_source_id: Mapped[FKDataSourceOptional]

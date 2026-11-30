@@ -6,12 +6,12 @@ from sqlalchemy.orm import Session
 from starlette.testclient import TestClient
 
 from app.models import User
-from app.services.sdk_token_service import create_sdk_user_token
+from app.utils.security import create_access_token
 from tests.factories import UserFactory
 
 
 def _sdk_headers(user: User) -> dict[str, str]:
-    return {"Authorization": f"Bearer {create_sdk_user_token('app_test', str(user.id))}"}
+    return {"Authorization": f"Bearer {create_access_token(subject=str(user.id), scope='sdk', app_id='app_test')}"}
 
 
 def _window(start: str = "2026-10-12T02:00:00Z", end: str = "2026-10-12T10:00:00Z", **extra: str) -> dict[str, str]:

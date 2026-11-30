@@ -2113,3 +2113,48 @@ summaries, workout statistics and `/timeseries` at `1day`/`1week`/`1month` from 
   `raw_payload_storage.configure()` keeping an S3 client from an earlier configuration, which
   `get_fit_file` then read from with storage turned off; `configure()` now resets the client and bucket.
   Production calls it once at startup, so behaviour there is unchanged.
+
+## Sleep matched on external_id stays within its account
+
+- **Area**: backend
+- **Status**: active
+- **On conflict**: keep ours (`_external_key` carries the account; `find_sleep_by_external_id` takes
+  `user_connection_id` and applies `_account_scope`; `claim_sleep_stored_without_id` passes the account;
+  `dedupe_sleep_by_external_id.py` groups by `(user, provider, account, external_id)`)
+- **Why**: upstream #2118 matches a re-delivered night by user, provider and `external_id` before adjacency,
+  and its startup script deletes all but the newest night of each such group. The fork's Polar nights are
+  filed under the bare date, so two Polar accounts of one participant share that id for the same night:
+  unscoped, the second account's night would replace the first's at ingest, and the script would delete one
+  of them. The lookup follows the fork's `_account_scope` rule (scoped only when the user holds two or more
+  accounts of the provider, so an import still reconciles with the app-synced night); the script compares
+  accounts exactly, so it never deletes across them. Upstream #2078's workout matching was scoped the same
+  way.
+
+## SDK sleep: upstream #1904 on the fork's per-stream sessions
+
+- **Area**: backend
+- **Status**: active
+- **On conflict**: merge both
+- **Why**: an upload may now open a session with `awake`; it becomes a night only once a sleep stage
+  follows, and leading awake is trimmed on the merged night. The fork keeps one session per stream
+  (`session_scope`: provider, writer app, device, account), so upstream's rule that the first sleep sample
+  re-assigns the session's source is reduced to its offset: the scope already fixes source and device.
+
+## Polar physical info: the fork's series, not upstream's weight and vo2_max
+
+- **Area**: backend, docs
+- **Status**: active (upstream #2127 declined in part)
+- **On conflict**: keep ours (see "Polar profile thresholds and per-exercise loads are kept")
+- **Why**: upstream writes the profile's VO2max into `vo2_max` and its weight into `weight`. They are profile
+  settings Polar dates only as a whole (`modified`), typed in or left at a default as often as measured, so
+  they stay out of the measured series. Weight is not imported for now; a `polar_profile_weight` series would
+  be the place if it is wanted.
+
+## device_history.created_at is the wall clock
+
+- **Area**: backend
+- **Status**: active
+- **Why**: it defaulted to `now()`, the transaction's start, so the events one request writes shared one
+  timestamp and the history's newest-first order among them was arbitrary (upstream's single-transaction test
+  fixture made `test_linking_a_source_moves_it_and_is_recorded` flaky). Migration `e4b9c2d7a1f3` sets the
+  default to `clock_timestamp()`; existing rows are unchanged.

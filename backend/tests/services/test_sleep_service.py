@@ -9,6 +9,7 @@ Apple Watch sleep data patterns:
 - Newer Apple Watch (watchOS 9+): "in_bed", "awake", "light", "deep", "rem" stages
 """
 
+from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -16,8 +17,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session
 
+from app.constants.series_types.sdk import SleepPhase
 from app.constants.sleep import SleepStageType
-from app.models import DataSource, EventRecord, HealthScore
+from app.models import DataSource, EventRecord, HealthScore, User
 from app.schemas.enums import HealthScoreCategory, ProviderName
 from app.schemas.model_crud.activities import (
     EventRecordCreate,
@@ -29,7 +31,10 @@ from app.schemas.providers.mobile_sdk import (
     SyncRequest,
 )
 from app.services.sdk.sleep_service import (
+    _apply_transition,
     _calculate_final_metrics,
+    _create_new_sleep_state,
+    _drop_leading_awake,
     finish_sleep,
     handle_sleep_data,
     is_ready_to_finish,
@@ -671,10 +676,10 @@ class TestSDKSyncEndpointSleep:
         db: Session,
     ) -> None:
         """Endpoint should validate payload with 'sleeping' stage (older Apple Watch)."""
-        from app.services.sdk_token_service import create_sdk_user_token
+        from app.utils.security import create_access_token
 
         user_id = str(uuid4())
-        token = create_sdk_user_token("test_app", user_id)
+        token = create_access_token(subject=user_id, scope="sdk", app_id="test_app")
 
         with patch("app.api.routes.v1.sdk_sync.process_sdk_upload") as mock_task:
             mock_task.delay.return_value = None
@@ -696,10 +701,10 @@ class TestSDKSyncEndpointSleep:
         db: Session,
     ) -> None:
         """Endpoint should validate payload with detailed sleep stages."""
-        from app.services.sdk_token_service import create_sdk_user_token
+        from app.utils.security import create_access_token
 
         user_id = str(uuid4())
-        token = create_sdk_user_token("test_app", user_id)
+        token = create_access_token(subject=user_id, scope="sdk", app_id="test_app")
 
         with patch("app.api.routes.v1.sdk_sync.process_sdk_upload") as mock_task:
             mock_task.delay.return_value = None
@@ -1513,3 +1518,138 @@ class TestReadyToFinish:
         assert apple.has_apple_watch_sleep
         assert apple.last_received_at is not None
         assert not oura.has_apple_watch_sleep
+
+
+# ---------------------------------------------------------------------------
+# Upstream #1904: a split upload that starts with awake keeps that awakening.
+# Ported onto the fork's per-stream sessions (session_scope).
+# ---------------------------------------------------------------------------
+
+
+def _sleep_sessions(db: Session, user: User) -> list[EventRecord]:
+    return (
+        db.query(EventRecord)
+        .join(DataSource, EventRecord.data_source_id == DataSource.id)
+        .filter(DataSource.user_id == user.id, EventRecord.category == "sleep")
+        .all()
+    )
+
+
+def _stages(*stages: tuple[str, str, str]) -> list[SleepStateStage]:
+    return [
+        SleepStateStage(stage=SleepStageType(stage), start_time=_dt(start), end_time=_dt(end))
+        for stage, start, end in stages
+    ]
+
+
+def _sleep_request(*samples: tuple[str, str, str, str]) -> SyncRequest:
+    source = {"name": "Apple Watch", "device_type": "watch", "device_model": "Watch7,1"}
+    return SyncRequest.model_validate(
+        {
+            "provider": "apple",
+            "sdkVersion": "1.0.0",
+            "syncTimestamp": "2026-03-23T09:00:00Z",
+            "data": {
+                "records": [],
+                "workouts": [],
+                "sleep": [
+                    {"id": sample_id, "stage": stage, "startDate": start, "endDate": end, "source": source}
+                    for sample_id, stage, start, end in samples
+                ],
+            },
+        }
+    )
+
+
+class TestDropLeadingAwake:
+    def test_awake_before_first_sleep_stage_is_dropped(self) -> None:
+        stages = _stages(
+            ("light", "2026-03-23T03:40:00Z", "2026-03-23T05:00:00Z"),
+            ("awake", "2026-03-23T03:00:00Z", "2026-03-23T03:40:00Z"),
+        )
+        assert [s.stage for s in _drop_leading_awake(stages)] == [SleepStageType.LIGHT]
+
+    def test_awake_kept_when_the_stored_night_starts_at_it(self) -> None:
+        stages = _stages(
+            ("awake", "2026-03-22T23:00:00Z", "2026-03-22T23:30:00Z"),
+            ("light", "2026-03-22T23:30:00Z", "2026-03-23T03:00:00Z"),
+        )
+        assert _drop_leading_awake(stages, protect_from=_dt("2026-03-22T23:00:00Z")) == stages
+
+
+class TestHasSleepStage:
+    @pytest.mark.parametrize(("stage", "expected"), [("light", True), ("in_bed", True), ("awake", False)])
+    def test_state_saved_without_the_flag_derives_it_from_its_stages(self, stage: str, expected: bool) -> None:
+        saved = {
+            "uuid": "s1",
+            "start_time": "2026-03-23T03:00:00Z",
+            "end_time": "2026-03-23T03:40:00Z",
+            "last_start_timestamp": "2026-03-23T03:00:00Z",
+            "last_end_timestamp": "2026-03-23T03:40:00Z",
+            "stages": [{"stage": stage, "start_time": "2026-03-23T03:00:00Z", "end_time": "2026-03-23T03:40:00Z"}],
+        }
+        assert SleepState.model_validate(saved).has_sleep_stage is expected
+
+    def test_first_sleep_stage_sets_the_flag(self, db: Session) -> None:
+        user_id = str(uuid4())
+        state = _create_new_sleep_state(_dt("2026-03-23T03:00:00Z"), _dt("2026-03-23T03:40:00Z"), provider="apple")
+        state = _apply_transition(
+            db, user_id, state, SleepPhase.AWAKE, _dt("2026-03-23T03:00:00Z"), _dt("2026-03-23T03:40:00Z"), "apple"
+        )
+        assert state.has_sleep_stage is False
+        state = _apply_transition(
+            db,
+            user_id,
+            state,
+            SleepPhase.ASLEEP_LIGHT,
+            _dt("2026-03-23T03:40:00Z"),
+            _dt("2026-03-23T05:00:00Z"),
+            "apple",
+        )
+        assert state.has_sleep_stage is True
+
+
+@pytest.fixture
+def _no_celery() -> Generator[None]:
+    with patch("app.services.sdk.sleep_service.celery_app"):
+        yield
+
+
+class TestSplitNightStartingWithAwake:
+    NIGHT_START = (
+        ("N1", "light", "2026-03-22T23:00:00Z", "2026-03-23T02:00:00Z"),
+        ("N2", "deep", "2026-03-23T02:00:00Z", "2026-03-23T03:00:00Z"),
+    )
+    # The second upload of the night starts at 03:00 with 40 minutes of awake.
+    REST_OF_NIGHT = (
+        ("N3", "awake", "2026-03-23T03:00:00Z", "2026-03-23T03:40:00Z"),
+        ("N4", "light", "2026-03-23T03:40:00Z", "2026-03-23T05:00:00Z"),
+        ("N5", "rem", "2026-03-23T05:00:00Z", "2026-03-23T07:00:00Z"),
+    )
+
+    @pytest.mark.usefixtures("_no_celery")
+    def test_split_night_stores_one_session_with_its_awakening(self, db: Session) -> None:
+        """Two historical uploads of one night land as one session that keeps the awake gap."""
+        user = UserFactory()
+
+        handle_sleep_data(db, _sleep_request(*self.NIGHT_START), str(user.id))
+        handle_sleep_data(db, _sleep_request(*self.REST_OF_NIGHT), str(user.id))
+
+        [session] = _sleep_sessions(db, user)
+        assert session.start_datetime == _dt("2026-03-22T23:00:00Z")
+        assert session.end_datetime == _dt("2026-03-23T07:00:00Z")
+        assert session.sleep_detail is not None
+        assert session.sleep_detail.sleep_awake_minutes == 40
+        # light 3h + deep 1h (first upload) + light 1h20 + rem 2h (second upload)
+        assert session.sleep_detail.sleep_total_duration_minutes == 440
+
+    @pytest.mark.usefixtures("_no_celery")
+    def test_awake_only_upload_stores_nothing_yet(self, db: Session) -> None:
+        """Awake alone opens a session but is not a night until a sleep stage follows."""
+        user = UserFactory()
+
+        handle_sleep_data(
+            db, _sleep_request(("A1", "awake", "2026-03-23T03:00:00Z", "2026-03-23T03:40:00Z")), str(user.id)
+        )
+
+        assert _sleep_sessions(db, user) == []

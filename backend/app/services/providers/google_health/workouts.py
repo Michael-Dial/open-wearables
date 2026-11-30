@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 from app.constants.google_health_endpoints import LIST_ENDPOINT as DATAPOINTS_LIST_ENDPOINT
 from app.constants.workout_types import get_unified_google_workout_type
 from app.database import DbSession
+from app.models import EventRecord
 from app.repositories.event_record_repository import EventRecordRepository
 from app.repositories.user_connection_repository import UserConnectionRepository
 from app.schemas.enums import EventCategory, ProviderName
@@ -166,22 +167,16 @@ class GoogleHealthApiWorkouts(BaseWorkoutsTemplate):
     # -- load ------------------------------------------------------------------
 
     def load_data(self, db: DbSession, user_id: UUID, **kwargs: Any) -> int:
-        """Fetch Exercises in the window and persist each as an EventRecord + detail."""
+        """Fetch Exercises in the window and store them. Returns how many were stored, new or refreshed."""
         start = self._as_datetime(kwargs.get("start_date"))
         end = self._as_datetime(kwargs.get("end_date")) or datetime.now().astimezone()
         if start is None:
             return 0
 
-        count = 0
-        seen: list[tuple[UUID, dict[str, str | None], datetime, datetime]] = []
+        workouts: list[tuple[EventRecordCreate, EventRecordDetailCreate]] = []
         for point in self.get_workouts(db, user_id, start, end):
             try:
-                record, detail = self._normalize_workout(point, user_id)
-                created = event_record_service.create(db, record)
-                event_record_service.create_detail(db, detail.model_copy(update={"record_id": created.id}))
-                values = observation_values(record.provider_metadata, record.device_model)
-                if values is not None and created.data_source_id is not None:
-                    seen.append((created.data_source_id, values, created.start_datetime, created.end_datetime))
+                workouts.append(self._normalize_workout(point, user_id))
             except Exception as e:
                 logger.error(
                     "Google workout sync failed for a datapoint",
@@ -190,10 +185,39 @@ class GoogleHealthApiWorkouts(BaseWorkoutsTemplate):
                     provider="google_health",
                     external_id=point.get("name"),
                 )
-                continue
-            count += 1
-        record_provider_observations(db, user_id, self.provider_name, seen)
-        return count
+        try:
+            stored = event_record_service.bulk_create(db, [record for record, _ in workouts])
+            inserted = {record_id for record_id, stored_id in stored.items() if record_id == stored_id}
+            event_record_service.bulk_create_details(
+                db,
+                [
+                    detail.model_copy(update={"record_id": stored[detail.record_id]})
+                    for _, detail in workouts
+                    if detail.record_id in stored
+                ],
+                detail_type=EventCategory.WORKOUT,
+                created=inserted,
+            )
+            # Fork: the device each workout names is dated on its data source (record_provider_observations).
+            rows = {
+                row.id: row
+                for row in db.query(
+                    EventRecord.id, EventRecord.data_source_id, EventRecord.start_datetime, EventRecord.end_datetime
+                ).filter(EventRecord.id.in_(set(stored.values())))
+            }
+            seen: list[tuple[UUID, dict[str, str | None], datetime, datetime]] = []
+            for record, _ in workouts:
+                stored_id = stored.get(record.id)
+                row = rows.get(stored_id) if stored_id is not None else None
+                values = observation_values(record.provider_metadata, record.device_model)
+                if row is not None and values is not None and row.data_source_id is not None:
+                    seen.append((row.data_source_id, values, row.start_datetime, row.end_datetime))
+            record_provider_observations(db, user_id, self.provider_name, seen)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        return len(set(stored.values()))
 
     @staticmethod
     def _as_datetime(value: Any) -> datetime | None:
