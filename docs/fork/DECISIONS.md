@@ -2158,3 +2158,15 @@ summaries, workout statistics and `/timeseries` at `1day`/`1week`/`1month` from 
   timestamp and the history's newest-first order among them was arbitrary (upstream's single-transaction test
   fixture made `test_linking_a_source_moves_it_and_is_recorded` flaky). Migration `e4b9c2d7a1f3` sets the
   default to `clock_timestamp()`; existing rows are unchanged.
+
+## Events stored twice across a source without an account are deduplicated by hand
+
+- **Area**: backend
+- **Status**: active (manual script, not run at startup)
+- **Why**: before data sources carried their account, a provider's events were stored under a source with
+  `user_connection_id` NULL. A later historical sync through the account stored them again under the account's
+  source, so one night or workout existed twice (found on the home server: about 250 Oura, Garmin, Polar and
+  Health Connect records, April to October 2026). `dedupe_connectionless_twins.py` deletes the copy without an
+  account only when the account's source holds an exact twin (same user, provider, category and external_id),
+  moving scores, details and session aggregates the keeper lacks onto it. Samples and records without an
+  external_id are left alone: nothing matches them exactly. Dry run by default; `--apply` deletes.
