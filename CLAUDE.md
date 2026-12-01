@@ -5,7 +5,7 @@ Please follow the guidelines and project structure defined in ./AGENTS.md
 For Cursor and other agents: Refer to .cursor/rules/ for detailed configuration.
 
 <!-- ci-policy:start -->
-<!-- Written by Michael-Dial/app-store-release ci-policy/sync.py, policy 760c0a7043. Edit it there, not here. -->
+<!-- Written by Michael-Dial/app-store-release ci-policy/sync.py, policy 562411c8ea. Edit it there, not here. -->
 ## CI workflow rules (org policy)
 
 These apply to every file in `.github/workflows/`. `.github/ci-policy/check_workflows.py` enforces
