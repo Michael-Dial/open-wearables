@@ -179,11 +179,19 @@ nothing in the dump depends on it.
    them; it holds identifiable health data, so use an OSU-approved transfer, not a
    public link. Restore flags: `pg_restore --clean --if-exists --no-owner
    --no-privileges --role=<app user> -d open-wearables`.
-4. **Vendor app credentials.** A stored connection's refresh token works only with the
-   vendor app (client id and secret) that issued it. Every `*_CLIENT_ID` and
-   `*_CLIENT_SECRET` in `ow-backend-env` must be homelab's, for every provider with a
-   live connection, or those connections fail at their next refresh and need a
-   re-login.
+4. **Vendor connections: re-enroll.** A stored connection's refresh token works only
+   with the vendor app (client id and secret) that issued it, and two instances
+   refreshing the same token invalidate each other's. The plan is to re-enroll: once
+   Container Services is up, each participant signs in to each vendor again on the
+   restored user (dashboard or hub invite link). The OAuth callback matches the
+   restored connection by the vendor's account id and updates it in place
+   (`_save_connection` in `templates/base_oauth.py`), so the user, connection and
+   data source ids, and every hub link to them, stay as they were. It must be the
+   **same vendor account**: a different one is created as a second connection beside
+   the old one. Container Services' own `*_CLIENT_ID`s can be used; homelab's are not
+   needed. If Container Services' test users share a vendor app with homelab,
+   disconnect them before the day so the two instances don't refresh each other's
+   tokens.
 5. **`SECRET_KEY` stays new.** It signs dashboard sessions and SDK tokens and derives
    the default Suunto, Strava, Oura and Google webhook secrets. Container Services'
    own key means: everyone signs in to the dashboard again, the hubs mint new SDK
@@ -236,7 +244,8 @@ nothing in the dump depends on it.
 8. **Phones.** Every app that relays through the SDK (Apple Health, Health Connect,
    the participant app) must point at `https://openwearables-api.webtest.osu.edu`.
    Data a phone cannot deliver it retries, but only until the app is updated.
-9. **Vendors.** For each provider with live connections, add
+9. **Vendors.** For each provider with live connections, before participants
+   re-enroll ("Before the day" step 4), add
    `https://openwearables-api.webtest.osu.edu` OAuth redirect URIs and move webhook
    subscriptions there (Polar's re-registration saves a new signature secret to
    `provider_settings` by itself). Then run one sync per provider from the dashboard
@@ -244,6 +253,27 @@ nothing in the dump depends on it.
 10. **Keep homelab's database** stopped but intact until the hubs have run on
     Container Services for a while; it is the rollback. Delete `/root/ow-homelab.dump`
     once Container Services confirms the restore.
+
+### Rehearsal (2026-12-03)
+
+The whole move was rehearsed on CT 103 against a throwaway Postgres 18 container, with
+the Container Services platform tag (`sha-87012a5`), no vendor credentials and no
+worker, so nothing could refresh a token or call a vendor:
+
+| Step | Result |
+|---|---|
+| `pg_dump -Fc` | 1.64 GB, a few minutes |
+| `pg_restore` (flags above) | 13 min 32 s, no errors; 8.07 GB restored |
+| `ow-api` start | `alembic upgrade head` ran nothing: homelab was already at the tag's head. Data migrations all reported done |
+| One participant, homelab vs restored | identical event-record counts; series samples differed only by the hour homelab synced after the dump |
+| API | answered |
+
+Expect about half an hour of downtime for the dump, transfer aside, and the restore.
+Re-run the alembic comparison in "Before the day" step 1 if either side is updated
+in between.
+
+Cleanup on CT 103: `docker rm -f ow-rehearsal-api ow-rehearsal-db ow-rehearsal-redis &&
+docker network rm ow-rehearsal && rm /root/ow-rehearsal.dump`.
 
 ## Troubleshooting
 
