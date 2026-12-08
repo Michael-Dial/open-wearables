@@ -281,7 +281,6 @@ class PolarWorkouts(BaseWorkoutsTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.POLAR_EXERCISE,
-                    id=uuid4(),
                     user_id=user_id,
                     provider=ProviderName.POLAR,
                     source=ProviderName.POLAR,
@@ -412,7 +411,6 @@ class PolarWorkouts(BaseWorkoutsTemplate):
         return [
             TimeSeriesSampleCreate(
                 route=SampleRoute.POLAR_EXERCISE_SUMMARY,
-                id=uuid4(),
                 user_id=user_id,
                 provider=ProviderName.POLAR,
                 source=ProviderName.POLAR,

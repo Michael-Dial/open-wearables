@@ -624,7 +624,6 @@ class Garmin247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.GARMIN_DAILIES,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         recorded_at=recorded_at,
@@ -674,7 +673,6 @@ class Garmin247Data(Base247DataTemplate):
 
                 sample = TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_DAILIES,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -900,7 +898,6 @@ class Garmin247Data(Base247DataTemplate):
                     recorded_at = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
                     sample_create = TimeSeriesSampleCreate(
                         route=SampleRoute.GARMIN_EPOCHS,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         recorded_at=recorded_at,
@@ -943,7 +940,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_BODY_COMP,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -960,7 +956,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_BODY_COMP,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -977,7 +972,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_BODY_COMP,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -994,7 +988,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_BODY_COMP,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1010,7 +1003,6 @@ class Garmin247Data(Base247DataTemplate):
         if bone_mass_grams:
             samples.append(
                 TimeSeriesSampleCreate(
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1027,7 +1019,6 @@ class Garmin247Data(Base247DataTemplate):
         if body_water:
             samples.append(
                 TimeSeriesSampleCreate(
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1086,7 +1077,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_HRV,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1117,7 +1107,6 @@ class Garmin247Data(Base247DataTemplate):
                     recorded_at = self._from_epoch_seconds(start_ts + offset_seconds)
                     sample = TimeSeriesSampleCreate(
                         route=SampleRoute.GARMIN_HRV,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         recorded_at=recorded_at,
@@ -1242,7 +1231,6 @@ class Garmin247Data(Base247DataTemplate):
                 result.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.GARMIN_ACTIVITY_DETAILS,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         recorded_at=recorded_at,
@@ -1428,7 +1416,6 @@ class Garmin247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.GARMIN_STRESS,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=recorded_at,
@@ -1452,7 +1439,6 @@ class Garmin247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.GARMIN_STRESS,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=recorded_at,
@@ -1492,7 +1478,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_RESPIRATION,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1514,7 +1499,6 @@ class Garmin247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.GARMIN_RESPIRATION,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=recorded_at,
@@ -1554,7 +1538,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_PULSE_OX,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1577,7 +1560,6 @@ class Garmin247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.GARMIN_PULSE_OX,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=recorded_at,
@@ -1627,7 +1609,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_BLOOD_PRESSURE,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1644,7 +1625,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_BLOOD_PRESSURE,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1684,7 +1664,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_USER_METRICS,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1701,7 +1680,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_USER_METRICS,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1718,7 +1696,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_USER_METRICS,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1759,7 +1736,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_SKIN_TEMP,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1799,7 +1775,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_HEALTH_SNAPSHOT,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1815,7 +1790,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_HEALTH_SNAPSHOT,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1831,7 +1805,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_HEALTH_SNAPSHOT,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1849,7 +1822,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_HEALTH_SNAPSHOT,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1865,7 +1837,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_HEALTH_SNAPSHOT,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -1881,7 +1852,6 @@ class Garmin247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.GARMIN_HEALTH_SNAPSHOT,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=recorded_at,
@@ -2044,7 +2014,6 @@ class Garmin247Data(Base247DataTemplate):
         values = [
             TimeSeriesSampleCreate(
                 route=SampleRoute.FIT_SESSION,
-                id=uuid4(),
                 user_id=user_id,
                 source=self.provider_name,
                 recorded_at=record.start_datetime,

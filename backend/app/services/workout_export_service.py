@@ -345,9 +345,6 @@ class WorkoutExportService:
             DataSource.user_id == user_id,
             SeriesSample.recorded_at >= start,
             SeriesSample.recorded_at <= end,
-            # A daily total stamped inside the window is not something the workout
-            # recorded.
-            SeriesSample.is_daily_total.isnot(True),
         ]
         if types:
             filters.append(SeriesSample.series_type_definition_id.in_([get_series_type_id(t) for t in types]))

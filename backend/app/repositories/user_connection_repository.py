@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import ColumnElement, CursorResult, and_, func, or_, select, tuple_, update
+from sqlalchemy import ColumnElement, CursorResult, and_, func, or_, select, text, tuple_, update
 from sqlalchemy.orm import Query
 from sqlalchemy.orm.exc import MultipleResultsFound
 
@@ -633,6 +633,13 @@ class UserConnectionRepository(CrudRepository[UserConnection, UserConnectionCrea
         ``connection.created`` only on a real state change. The upload path calls
         this on every batch, so EXISTING must stay silent.
         """
+        # Concurrent first batches of one user would all find no row and each create one: the
+        # fork has no unique (user, provider) index to stop that (a user may hold several accounts),
+        # so the lookup and insert are serialized per account key until this transaction commits.
+        db_session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"sdk_connection:{user_id}:{provider}:{(account_email or '').strip().lower()}"},
+        )
         if account_email:
             existing = self.get_by_account_email(db_session, user_id, provider, account_email)
         else:

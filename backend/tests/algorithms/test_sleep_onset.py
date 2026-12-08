@@ -1,9 +1,9 @@
-"""Unit tests for app.algorithms.sleep_onset — latency and WASO from stage intervals."""
+"""Unit tests for app.utils.sleep_onset — latency and WASO from stage intervals."""
 
 from datetime import datetime, timedelta, timezone
 
-from app.algorithms.sleep_onset import SHORT_FIRST_SLEEP_RUN_MINUTES, derive_sleep_onset_metrics
 from app.schemas.model_crud.activities.sleep import SleepStage
+from app.utils.sleep_onset import SHORT_FIRST_SLEEP_RUN_MINUTES, derive_sleep_onset_metrics
 
 T0 = datetime(2026, 9, 21, 23, 0, tzinfo=timezone.utc)
 

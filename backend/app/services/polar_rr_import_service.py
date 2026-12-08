@@ -11,7 +11,7 @@ downstream apps pull gold-standard RR from OW like any other series.
 """
 
 from datetime import datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from app.database import DbSession
 from app.models import SeriesSample
@@ -86,7 +86,6 @@ class PolarRrImportService:
             creators.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.POLAR_RR_IMPORT,
-                    id=uuid4(),
                     user_id=user_id,
                     provider="polar",
                     source=source,

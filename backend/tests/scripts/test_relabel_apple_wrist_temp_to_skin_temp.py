@@ -106,8 +106,13 @@ def _archive_row(db: Session, source: DataSource, *, type_id: int, bucket_start_
 
 
 def _type_id(db: Session, point: SeriesSample) -> int:
+    # The relabel changes the type, so the row is found by its source, time and value (series_sample has no id).
     return db.execute(
-        text("SELECT series_type_definition_id FROM series_sample WHERE id = :id"), {"id": point.id}
+        text(
+            "SELECT series_type_definition_id FROM series_sample"
+            " WHERE data_source_id = :ds AND recorded_at = :at AND value = :value"
+        ),
+        {"ds": point.data_source_id, "at": point.recorded_at, "value": point.value},
     ).scalar_one()
 
 

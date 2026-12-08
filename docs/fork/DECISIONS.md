@@ -2170,3 +2170,47 @@ summaries, workout statistics and `/timeseries` at `1day`/`1week`/`1month` from 
   account only when the account's source holds an exact twin (same user, provider, category and external_id),
   moving scores, details and session aggregates the keeper lacks onto it. Samples and records without an
   external_id are left alone: nothing matches them exactly. Dry run by default; `--apply` deletes.
+
+## series_sample loses id and is_daily_total (upstream #2155, #2166)
+
+- **Area**: backend
+- **Status**: active
+- **On conflict**: take theirs, then remove `id=uuid4()` and `is_daily_total` from fork-only sample code
+- **Why**: upstream identifies a sample by `(data_source_id, series_type_definition_id, recorded_at)` and keeps
+  day values only in the aggregate tables. The fork followed: its route-ranked upsert keeps the metadata merge
+  and the route ranking but loses the "daily totals are left out of the ranking" exception (there is no
+  column left to read; a day value reaches `series_aggregate` through its `period`). Fork-only tests that read
+  the column or a sample's id now read the key. `TimeSeriesSampleCreate.is_daily_total` stays: upstream still
+  uses it on the ingest path.
+  **Deploy precondition**: upstream's migration `020b44b2a5a2` refuses to run until the aggregate backfill has
+  recorded `aggregate_backfill:history_recent` and `aggregate_backfill:history_all` in `data_migration`. On the
+  home server it had never run (next entry), so the backfill must finish before this deploys.
+
+## The aggregate backfill says when it is waiting on the manual data source merge
+
+- **Area**: backend
+- **Status**: active
+- **Why**: the backfill starts only after `merge_duplicate_data_sources`, which the fork runs by hand (it
+  moves and deletes data). On the home server the merge had never been run, so from the day the aggregate
+  tables arrived the backfill skipped every 15 minutes with a quiet `waiting_for_data_source_merge`, and no
+  history reached the aggregate tables. The skip now logs a warning with `alert=True` naming the script and
+  its dry-run command. (Run on the home server 2026-12-08: 5 sources renamed, 3 merged, 1 left apart for
+  different devices, 726 duplicate events removed.)
+
+## SDK connection creation is serialized by an advisory lock, not ON CONFLICT
+
+- **Area**: backend
+- **Status**: active
+- **On conflict**: keep ours (`ensure_sdk_connection` in `user_connection_repository.py`)
+- **Why**: upstream #2174 stops concurrent first SDK batches from failing by inserting with
+  `ON CONFLICT (user_id, provider)`. The fork has no unique index on `(user_id, provider)` (a user may hold
+  several accounts per provider), so it takes `pg_advisory_xact_lock` keyed by user, provider and account
+  e-mail before the lookup; the second batch then finds the first one's row.
+
+## OW native scores removed (upstream #2164)
+
+- **Area**: backend
+- **Status**: active (as decided earlier: take upstream's removal)
+- **Why**: `app/algorithms` is gone; the fork's `sleep_onset.py` (sleep onset metrics for sleep details) moved
+  to `app/utils/sleep_onset.py`. Fork tests of the internal score recompute were removed with the feature.
+  Provider scores, stored internal scores and the fork's recovery summaries are unchanged.

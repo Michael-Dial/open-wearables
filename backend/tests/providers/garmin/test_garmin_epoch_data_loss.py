@@ -163,16 +163,16 @@ FIRST_EPOCH = _epoch(
 )
 
 
-def _rows_with_flag(db: Session, user_id: UUID, series_type: SeriesType) -> dict[int, tuple[Decimal, bool | None]]:
+def _rows_with_flag(db: Session, user_id: UUID, series_type: SeriesType) -> dict[int, Decimal]:
     rows = db.execute(
-        select(SeriesSample.recorded_at, SeriesSample.value, SeriesSample.is_daily_total)
+        select(SeriesSample.recorded_at, SeriesSample.value)
         .join(DataSource, DataSource.id == SeriesSample.data_source_id)
         .where(
             DataSource.user_id == user_id,
             SeriesSample.series_type_definition_id == get_series_type_id(series_type),
         )
     ).all()
-    return {int(r.recorded_at.timestamp()): (r.value, r.is_daily_total) for r in rows}
+    return {int(r.recorded_at.timestamp()): r.value for r in rows}
 
 
 def _day_sums(db: Session, user_id: UUID, series_type: SeriesType) -> list[Decimal]:
@@ -212,8 +212,8 @@ class TestDailiesAndFirstEpochAtMidnight:
 
         # Since the aggregate tables the day's total is a day value in series_aggregate, so the
         # two can no longer collide; the first slot keeps its one-second shift all the same.
-        assert _rows_with_flag(db, user_id, SeriesType.steps) == {DAY_START + 1: (Decimal(7), None)}
-        assert _rows_with_flag(db, user_id, SeriesType.active_energy) == {DAY_START + 1: (Decimal(2), None)}
+        assert _rows_with_flag(db, user_id, SeriesType.steps) == {DAY_START + 1: Decimal(7)}
+        assert _rows_with_flag(db, user_id, SeriesType.active_energy) == {DAY_START + 1: Decimal(2)}
         assert _day_sums(db, user_id, SeriesType.steps) == [Decimal(9_874)]
         assert _day_sums(db, user_id, SeriesType.active_energy) == [Decimal(512)]
 

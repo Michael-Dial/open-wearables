@@ -364,7 +364,6 @@ class Oura247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.OURA_ACTIVITY,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=item["recorded_at"],
@@ -455,7 +454,6 @@ class Oura247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.OURA_DAILY,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         recorded_at=recorded_at,
@@ -604,7 +602,6 @@ class Oura247Data(Base247DataTemplate):
                         samples.append(
                             TimeSeriesSampleCreate(
                                 route=SampleRoute.OURA_DAILY,
-                                id=uuid4(),
                                 user_id=user_id,
                                 source=self.provider_name,
                                 recorded_at=timestamp,
@@ -871,7 +868,6 @@ class Oura247Data(Base247DataTemplate):
                     samples = [
                         TimeSeriesSampleCreate(
                             route=SampleRoute.OURA_SLEEP,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=start + timedelta(seconds=interval_data.interval * i),
@@ -912,7 +908,6 @@ class Oura247Data(Base247DataTemplate):
                             [
                                 TimeSeriesSampleCreate(
                                     route=SampleRoute.OURA_DAILY,
-                                    id=uuid4(),
                                     user_id=user_id,
                                     source=self.provider_name,
                                     recorded_at=start_dt,
@@ -1096,7 +1091,6 @@ class Oura247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.OURA_DAILY,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=recorded_at,
@@ -1121,7 +1115,6 @@ class Oura247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.OURA_DAILY,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=recorded_at,
@@ -1194,7 +1187,6 @@ class Oura247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.OURA_HEARTRATE,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         recorded_at=recorded_at,
@@ -1277,7 +1269,6 @@ class Oura247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.OURA_DAILY,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         recorded_at=now,
@@ -1293,7 +1284,6 @@ class Oura247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.OURA_DAILY,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         recorded_at=now,
@@ -1347,7 +1337,6 @@ class Oura247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.OURA_DAILY,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         recorded_at=recorded_at,

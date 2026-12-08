@@ -451,7 +451,6 @@ class StravaWorkouts(BaseWorkoutsTemplate):
                 result.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.STRAVA_STREAMS,
-                        id=uuid4(),
                         user_id=user_id,
                         source=source,
                         # Explicit for the same reason the workout record sets it:

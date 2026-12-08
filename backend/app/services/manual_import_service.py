@@ -353,7 +353,6 @@ class ManualImportService:
         creators = [
             TimeSeriesSampleCreate(
                 route=route,
-                id=uuid4(),
                 user_id=user_id,
                 provider=MANUAL_PROVIDER,
                 user_connection_id=connection.id,

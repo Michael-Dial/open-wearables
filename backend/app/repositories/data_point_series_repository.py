@@ -23,7 +23,6 @@ from sqlalchemy import (
     case,
     cast,
     column,
-    delete,
     func,
     literal,
     literal_column,
@@ -75,7 +74,6 @@ from app.schemas.enums import (
     EventCategory,
     PeriodKind,
     ProviderName,
-    Resolution,
     SeriesType,
     TimelineBucket,
     TimelineGroupBy,
@@ -98,7 +96,7 @@ from app.schemas.responses.activity import (
 )
 from app.schemas.sync_status import DataTypeKind
 from app.utils.dates import as_utc, local_date
-from app.utils.pagination import decode_bucket_cursor, decode_cursor
+from app.utils.pagination import decode_bucket_cursor, decode_sample_cursor
 from app.utils.structured_logging import get_logger
 
 logger = get_logger(__name__)
@@ -249,8 +247,6 @@ _HELD_RANK_SQL = typing_cast(LiteralString, route_rank_sql("series_sample.route_
 
 def _replaces(held: "DataPointSeriesRepository._StagingRow", incoming: "DataPointSeriesRepository._StagingRow") -> bool:
     """Whether ``incoming`` takes the key from ``held`` within one batch - the merge's rule."""
-    if held.is_daily_total or incoming.is_daily_total:
-        return True
     return route_rank(incoming.route_id) >= route_rank(held.route_id)
 
 
@@ -332,7 +328,6 @@ _STORED_IN_WINDOWS = text("""
 class WindowedSample(NamedTuple):
     """A stored sample with a window, as the condensed series repair reads it."""
 
-    id: UUID
     series_type_definition_id: int
     recorded_at: datetime
     zone_offset: str | None
@@ -355,7 +350,7 @@ _WINDOWED_IN_WORKOUTS = text("""
           AND er.category = :category AND er.start_datetime < :before
     ) w
     CROSS JOIN LATERAL (
-        SELECT s.id, s.series_type_definition_id, s.recorded_at, s.zone_offset, s.value, s.window_seconds,
+        SELECT s.series_type_definition_id, s.recorded_at, s.zone_offset, s.value, s.window_seconds,
             s.external_id
         FROM series_sample s
         WHERE s.data_source_id = :source_id
@@ -367,9 +362,17 @@ _WINDOWED_IN_WORKOUTS = text("""
         OFFSET 0
     ) series
 """)
-_RESTORE_REPLACED = text(
-    "UPDATE series_sample SET value = :value, window_seconds = NULL, external_id = NULL WHERE id = :id"
-)
+_RESTORE_REPLACED = text("""
+    UPDATE series_sample s SET value = k.value, window_seconds = NULL, external_id = NULL
+    FROM unnest(CAST(:type_ids AS int[]), CAST(:times AS timestamptz[]), CAST(:values AS numeric[]))
+        AS k(type_id, recorded_at, value)
+    WHERE s.data_source_id = :source_id AND s.series_type_definition_id = k.type_id AND s.recorded_at = k.recorded_at
+""")
+_DELETE_SAMPLES = text("""
+    DELETE FROM series_sample s
+    USING unnest(CAST(:type_ids AS int[]), CAST(:times AS timestamptz[])) AS k(type_id, recorded_at)
+    WHERE s.data_source_id = :source_id AND s.series_type_definition_id = k.type_id AND s.recorded_at = k.recorded_at
+""")
 
 
 class LatestValue(NamedTuple):
@@ -429,6 +432,8 @@ class DataPointSeriesRepository(
             "route",
             "period",
             "session",
+            # Upstream #2166: the column is gone; a day value reaches the aggregates through its period.
+            "is_daily_total",
         ):
             creation_data.pop(redundant_key, None)
         for redundant_key in SOURCE_ID_FIELDS:
@@ -439,7 +444,6 @@ class DataPointSeriesRepository(
         creation_data["series_type_definition_id"] = get_series_type_id(creator.series_type)
         creation_data["route_id"] = route_id_for(creator.route)
         creation_data["value"] = round(creator.value, SERIES_VALUE_SCALE)
-        creation_data["is_daily_total"] = True if creator.is_daily_total else None
 
         creation = self.model(**creation_data)
         if creator.period is not None or creator.session is not None:
@@ -555,16 +559,25 @@ class DataPointSeriesRepository(
             },
         ).all()
         # A row inside two overlapping workouts comes twice
-        return list({row.id: WindowedSample(*row) for row in rows}.values())
+        return list({(row.series_type_definition_id, row.recorded_at): WindowedSample(*row) for row in rows}.values())
 
-    def restore_replaced(self, db_session: DbSession, replaced: Collection[tuple[UUID, Decimal]]) -> None:
-        """Turn each row back into the sample it replaced: that value, with no window and no external id."""
+    def restore_replaced(
+        self, db_session: DbSession, source_id: UUID, replaced: Collection[tuple[int, datetime, Decimal]]
+    ) -> None:
+        """Turn each (type, time) row of the source back into the sample it replaced, with no window or external id."""
         if replaced:
-            db_session.execute(_RESTORE_REPLACED, [{"id": row_id, "value": value} for row_id, value in replaced])
+            type_ids, times, values = zip(*replaced, strict=True)
+            db_session.execute(
+                _RESTORE_REPLACED,
+                {"source_id": source_id, "type_ids": list(type_ids), "times": list(times), "values": list(values)},
+            )
 
-    def delete_ids(self, db_session: DbSession, ids: Collection[UUID]) -> None:
-        if ids:
-            db_session.execute(delete(SeriesSample).where(SeriesSample.id.in_(list(ids))))
+    def delete_samples(self, db_session: DbSession, source_id: UUID, keys: Collection[tuple[int, datetime]]) -> None:
+        if keys:
+            type_ids, times = zip(*keys, strict=True)
+            db_session.execute(
+                _DELETE_SAMPLES, {"source_id": source_id, "type_ids": list(type_ids), "times": list(times)}
+            )
 
     @staticmethod
     def _with_live_sessions(
@@ -638,7 +651,6 @@ class DataPointSeriesRepository(
     class _StagingRow(NamedTuple):
         """One row as loaded into series_sample_staging via COPY, in column order."""
 
-        id: UUID
         external_id: str | None
         data_source_id: UUID
         recorded_at: datetime
@@ -646,7 +658,6 @@ class DataPointSeriesRepository(
         window_seconds: int | None
         value: Decimal | float | int
         series_type_definition_id: int
-        is_daily_total: bool | None
         # Wrapped in psycopg's Jsonb rather than passed as a bare dict: COPY picks a
         # dumper from the Python type, and a plain dict has none registered, so the row
         # would fail to adapt. The wrapper also serialises None as a proper SQL NULL.
@@ -676,7 +687,6 @@ class DataPointSeriesRepository(
                 continue
             rows.append(
                 self._StagingRow(
-                    id=creator.id,
                     external_id=creator.external_id,
                     data_source_id=source_id,
                     recorded_at=creator.recorded_at,
@@ -684,9 +694,6 @@ class DataPointSeriesRepository(
                     window_seconds=creator.window_seconds,
                     value=round(creator.value, SERIES_VALUE_SCALE),
                     series_type_definition_id=get_series_type_id(creator.series_type),
-                    # Day values reach the aggregate tables, so a sample's flag only says True for a
-                    # daily total that named no period (upstream stores None on every sample).
-                    is_daily_total=True if creator.is_daily_total else None,
                     provider_metadata=Jsonb(creator.provider_metadata) if creator.provider_metadata else None,
                     route_id=route_id_for(creator.route),
                 )
@@ -741,7 +748,6 @@ class DataPointSeriesRepository(
                             value = excluded.value,
                             zone_offset = excluded.zone_offset,
                             window_seconds = excluded.window_seconds,
-                            is_daily_total = excluded.is_daily_total,
                             -- COALESCE, not a plain overwrite: a re-sync of the same
                             -- sample from a route that sends no metadata must not erase
                             -- what a route that does already stored.
@@ -754,7 +760,6 @@ class DataPointSeriesRepository(
                              OR series_sample.external_id IS DISTINCT FROM excluded.external_id
                              OR series_sample.zone_offset IS DISTINCT FROM excluded.zone_offset
                              OR series_sample.window_seconds IS DISTINCT FROM excluded.window_seconds
-                             OR series_sample.is_daily_total IS DISTINCT FROM excluded.is_daily_total
                              OR series_sample.route_id IS DISTINCT FROM excluded.route_id
                              OR (
                                   excluded.provider_metadata IS NOT NULL
@@ -764,12 +769,8 @@ class DataPointSeriesRepository(
                           )
                           -- A lower-ranked feed never overwrites a higher-ranked one: an
                           -- all-day value cannot replace a workout's own sample at the
-                          -- same second. Daily totals are left out of the ranking.
-                          AND (
-                                COALESCE(excluded.is_daily_total, FALSE)
-                             OR COALESCE(series_sample.is_daily_total, FALSE)
-                             OR {_EXCLUDED_RANK_SQL} >= {_HELD_RANK_SQL}
-                          )
+                          -- same second.
+                          AND {_EXCLUDED_RANK_SQL} >= {_HELD_RANK_SQL}
                         RETURNING (xmax = 0) AS was_insert, series_type_definition_id
                     )
                     SELECT series_type_definition_id, count(*) FILTER (WHERE was_insert) AS inserted
@@ -909,27 +910,24 @@ class DataPointSeriesRepository(
         total_count = query.count() if params.cursor is None else None
 
         # Cursor pagination (keyset)
+        key = (self.model.recorded_at, self.model.data_source_id, self.model.series_type_definition_id)
         if params.cursor:
-            cursor_ts, cursor_id, direction = decode_cursor(params.cursor)
+            cursor_ts, cursor_source, cursor_type, direction = decode_sample_cursor(params.cursor)
 
             if direction == "prev":
                 # Backward pagination: get items BEFORE cursor
-                query = query.filter(
-                    tuple_(self.model.recorded_at, self.model.id) < (cursor_ts, cursor_id),
-                )
-                query = query.order_by(self.model.recorded_at.desc(), self.model.id.desc())
+                query = query.filter(tuple_(*key) < (cursor_ts, cursor_source, cursor_type))
+                query = query.order_by(*(column.desc() for column in key))
                 # Limit + 1 to check for previous page
                 limit = params.limit or 50
                 results = query.limit(limit + 1).all()
                 # Reverse to get correct order
                 return list(reversed(results)), total_count
             # Forward pagination: get items AFTER cursor
-            query = query.filter(
-                tuple_(self.model.recorded_at, self.model.id) > (cursor_ts, cursor_id),
-            )
+            query = query.filter(tuple_(*key) > (cursor_ts, cursor_source, cursor_type))
 
         # Normal ascending order for forward pagination
-        query = query.order_by(self.model.recorded_at.asc(), self.model.id.asc())
+        query = query.order_by(*(column.asc() for column in key))
 
         # Limit + 1 to check for next page
         limit = params.limit or 50
@@ -1032,8 +1030,6 @@ class DataPointSeriesRepository(
             )
             .join(DataSource, self.model.data_source_id == DataSource.id)
             .filter(DataSource.user_id == user_id)
-            # A day's own total would land inside one bucket and double-count the day.
-            .filter(self.model.is_daily_total.isnot(True))
             .group_by(bucket, self.model.series_type_definition_id, self.model.data_source_id)
             .order_by(
                 bucket.desc() if backward else bucket,
@@ -1155,11 +1151,11 @@ class DataPointSeriesRepository(
                 available.extend([at < end + OFFSET_REACH, (end - timedelta(microseconds=1)).date() >= LOCAL_DAY])
             probe = (SeriesAggregate.data_source_id, SeriesAggregate.series_type_definition_id, at, available)
         else:
-            probe = self._sample_probe(start, end, intraday_only=params.resolution is not Resolution.RAW)
+            probe = self._sample_probe(start, end)
         # Each (series, source) pair with the probe that found it: a tie is broken by counting with that probe.
         found = dict.fromkeys(self._populated(db_session, pairs, *probe), probe)
         if params.resolution in PERIOD_RESOLUTIONS and sample_sources:
-            sample_probe = self._sample_probe(start, end, intraday_only=True, local_days=True)
+            sample_probe = self._sample_probe(start, end, local_days=True)
             unfound = [pair for pair in pairs if pair[1] in sample_sources and pair not in found]
             found |= dict.fromkeys(self._populated(db_session, unfound, *sample_probe), sample_probe)
 
@@ -1196,9 +1192,7 @@ class DataPointSeriesRepository(
             winners[type_id] = min(counts, key=lambda row: (-row[1], str(row[0])))[0]
         return winners
 
-    def _sample_probe(
-        self, start: datetime | None, end: datetime | None, intraday_only: bool, local_days: bool = False
-    ) -> tuple:
+    def _sample_probe(self, start: datetime | None, end: datetime | None, local_days: bool = False) -> tuple:
         """The source, series and instant columns of samples, and the conditions a sample in the window meets;
         with ``local_days``, a sample of the window's local days, as day reads count them."""
         at = self.model.recorded_at
@@ -1211,10 +1205,6 @@ class DataPointSeriesRepository(
             available.append(day >= start.date())
         if local_days and end is not None:
             available.append(day <= (end - timedelta(microseconds=1)).date())
-        if intraday_only:
-            # Bucketed and sample-counted day reads drop daily totals, so a source holding only those has
-            # nothing to offer there and must not outrank one with real intraday samples.
-            available.append(self.model.is_daily_total.isnot(True))
         return self.model.data_source_id, self.model.series_type_definition_id, at, available
 
     @staticmethod
@@ -1343,7 +1333,7 @@ class DataPointSeriesRepository(
         keyed, so another account's overlapping samples never stand in for this one's.
         """
         query = (
-            db_session.query(self.model.id)
+            db_session.query(self.model.recorded_at)
             .join(DataSource, self.model.data_source_id == DataSource.id)
             .filter(
                 DataSource.user_id == user_id,
@@ -1361,7 +1351,7 @@ class DataPointSeriesRepository(
 
     def get_total_count(self, db_session: DbSession) -> int:
         """Get total count of all data points."""
-        return db_session.query(func.count(self.model.id)).scalar() or 0
+        return db_session.query(func.count()).select_from(self.model).scalar() or 0
 
     @staticmethod
     def _approximate_row_count(db_session: DbSession, table_name: str) -> int:
@@ -1396,7 +1386,8 @@ class DataPointSeriesRepository(
     def get_count_in_range(self, db_session: DbSession, start_datetime: datetime, end_datetime: datetime) -> int:
         """Get count of data points within a datetime range."""
         return (
-            db_session.query(func.count(self.model.id))
+            db_session.query(func.count())
+            .select_from(self.model)
             .filter(self.model.recorded_at >= start_datetime)
             .filter(self.model.recorded_at < end_datetime)
             .scalar()
@@ -1410,7 +1401,7 @@ class DataPointSeriesRepository(
         """
 
         daily_counts = (
-            db_session.query(cast(self.model.recorded_at, Date).label("date"), func.count(self.model.id).label("count"))
+            db_session.query(cast(self.model.recorded_at, Date).label("date"), func.count().label("count"))
             .filter(self.model.recorded_at >= start_datetime)
             .filter(self.model.recorded_at < end_datetime)
             .group_by(cast(self.model.recorded_at, Date))
@@ -1505,10 +1496,11 @@ class DataPointSeriesRepository(
         Returns list of (source, count) tuples ordered by count descending.
         """
         results = (
-            db_session.query(DataSource.source, func.count(self.model.id).label("count"))
+            db_session.query(DataSource.source, func.count().label("count"))
+            .select_from(self.model)
             .join(DataSource, self.model.data_source_id == DataSource.id)
             .group_by(DataSource.source)
-            .order_by(func.count(self.model.id).desc())
+            .order_by(func.count().desc())
             .all()
         )
         return [(source, count) for source, count in results]
@@ -1649,7 +1641,6 @@ class DataPointSeriesRepository(
                 DataSource.user_id == user_id,
                 *self._local_day_window(local_date, start_date, end_date),
                 self.model.series_type_definition_id == steps_id,
-                self.model.is_daily_total.isnot(True),
                 *_relay_conditions(relay_plan, self.model),
             )
             .group_by(
@@ -1901,13 +1892,13 @@ class DataPointSeriesRepository(
             )
             .filter(DataSource.user_id == user_id)
             # DISTINCT ON (PostgreSQL) ensures exactly one result per series type
-            # Order by priorities (lower number = higher priority), then id desc as tiebreaker
+            # Order by priorities (lower number = higher priority), then the source as tiebreaker
             .distinct(self.model.series_type_definition_id)
             .order_by(
                 self.model.series_type_definition_id,
                 ProviderPriority.priority.asc().nulls_last(),
                 DeviceTypePriority.priority.asc().nulls_last(),
-                self.model.id.desc(),
+                self.model.data_source_id.desc(),
             )
             .all()
         )
@@ -2022,7 +2013,7 @@ class DataPointSeriesRepository(
                 func.avg(self.model.value).label("avg_value"),
                 func.min(self.model.value).label("min_value"),
                 func.max(self.model.value).label("max_value"),
-                func.count(self.model.id).label("count"),
+                func.count().label("count"),
             )
             .join(DataSource, self.model.data_source_id == DataSource.id)
             .filter(
@@ -2114,7 +2105,7 @@ class DataPointSeriesRepository(
                 self.model.recorded_at >= start_dt,
                 self.model.recorded_at < end_dt,
             )
-            .order_by(self.model.recorded_at, self.model.id)
+            .order_by(self.model.recorded_at, self.model.data_source_id)
             .all()
         )
         return [(row.recorded_at, float(row.value)) for row in results]

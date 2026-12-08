@@ -6,7 +6,6 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
-from app.algorithms.sleep import awakenings, significant_awakenings
 from app.config import settings
 from app.constants.devices_map import infer_device_type_from_model
 from app.database import DbSession
@@ -68,6 +67,7 @@ from app.utils.pagination import (
     encode_activity_cursor,
     encode_cursor,
 )
+from app.utils.sleep_stages import awakenings, significant_awakenings
 from app.utils.structured_logging import get_logger
 
 logger = get_logger(__name__)

@@ -205,7 +205,7 @@ class TestWindowAndOwnership:
         # elapsed_s counts from the workout's start, so a padded sample is negative.
         assert padded[1][1] == "-3.000"
 
-    def test_daily_totals_and_other_users_are_left_out(self, client: TestClient, db: Session) -> None:
+    def test_other_users_are_left_out(self, client: TestClient, db: Session) -> None:
         user = UserFactory()
         source = DataSourceFactory(user=user, provider=ProviderName.GARMIN)
         stranger_source = DataSourceFactory(user=UserFactory(), provider=ProviderName.GARMIN)
@@ -214,13 +214,6 @@ class TestWindowAndOwnership:
         )
         _sample(db, source, T0, 100)
         _sample(db, stranger_source, T0, 150)
-        DataPointSeriesFactory(
-            data_source=source,
-            series_type=_series(db, SeriesType.steps),
-            recorded_at=T0 + timedelta(seconds=1),
-            value=9000,
-            is_daily_total=True,
-        )
 
         long = _samples_csv(client, user.id, workout.id, layout="long")
 

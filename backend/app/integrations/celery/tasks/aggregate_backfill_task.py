@@ -37,6 +37,16 @@ def run_aggregate_backfill() -> dict:
             if aggregate_backfill_service.is_done(db):
                 return {"skipped": "done"}
             if not DataMigrationRepository().is_completed(db, _AFTER_MIGRATION):
+                # Fork: merge_duplicate_data_sources is not run at startup (it moves and deletes data, so it is
+                # dry-run and run by hand). Until it has run the backfill cannot start, and the day values of the
+                # history never reach the aggregate tables - say so where someone will see it, every attempt.
+                logger.warning(
+                    "Aggregate backfill blocked: run merge_duplicate_data_sources (dry run first)",
+                    alert=True,
+                    action="aggregate_backfill_blocked",
+                    waiting_for=_AFTER_MIGRATION,
+                    command=f"uv run python scripts/data_migrations/{_AFTER_MIGRATION}.py --dry-run",
+                )
                 return {"skipped": "waiting_for_data_source_merge"}
             done = aggregate_backfill_service.run(
                 db, _BUDGET_SECONDS, keep_alive=lambda: redis_lock.extend(_LOCK_KEY, token, _LOCK_TTL_SECONDS)
