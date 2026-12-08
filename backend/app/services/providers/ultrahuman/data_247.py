@@ -478,7 +478,6 @@ class Ultrahuman247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.ULTRAHUMAN_METRICS,
-                            id=uuid4(),
                             user_id=user_id,
                             provider=self.provider_name,
                             recorded_at=recorded_at,
@@ -604,7 +603,6 @@ class Ultrahuman247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.ULTRAHUMAN_DAILY,
-                    id=uuid4(),
                     user_id=user_id,
                     provider=self.provider_name,
                     recorded_at=recorded_at,

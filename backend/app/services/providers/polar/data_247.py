@@ -297,7 +297,6 @@ class Polar247Data(Base247DataTemplate):
         return [
             TimeSeriesSampleCreate(
                 route=SampleRoute.POLAR_SLEEP,
-                id=uuid4(),
                 user_id=user_id,
                 provider=ProviderName.POLAR,
                 source=ProviderName.POLAR,
@@ -481,7 +480,6 @@ class Polar247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.POLAR_DAILY_ACTIVITY,
-                        id=uuid4(),
                         user_id=user_id,
                         provider=ProviderName.POLAR,
                         source=ProviderName.POLAR,
@@ -556,7 +554,6 @@ class Polar247Data(Base247DataTemplate):
         return [
             TimeSeriesSampleCreate(
                 route=SampleRoute.POLAR_DAILY_ACTIVITY,
-                id=uuid4(),
                 user_id=user_id,
                 provider=ProviderName.POLAR,
                 source=ProviderName.POLAR,
@@ -664,7 +661,6 @@ class Polar247Data(Base247DataTemplate):
             samples.extend(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.POLAR_CONTINUOUS_HR,
-                    id=uuid4(),
                     user_id=user_id,
                     provider=ProviderName.POLAR,
                     source=ProviderName.POLAR,
@@ -800,7 +796,6 @@ class Polar247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.POLAR_NIGHTLY_RECHARGE,
-                            id=uuid4(),
                             user_id=user_id,
                             provider=ProviderName.POLAR,
                             source=ProviderName.POLAR,
@@ -818,7 +813,6 @@ class Polar247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.POLAR_NIGHTLY_RECHARGE,
-                            id=uuid4(),
                             user_id=user_id,
                             provider=ProviderName.POLAR,
                             source=ProviderName.POLAR,
@@ -900,7 +894,6 @@ class Polar247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.POLAR_NIGHTLY_RECHARGE,
-                        id=uuid4(),
                         user_id=user_id,
                         provider=ProviderName.POLAR,
                         source=ProviderName.POLAR,
@@ -1093,7 +1086,6 @@ class Polar247Data(Base247DataTemplate):
             samples.extend(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.POLAR_BODY_TEMPERATURE,
-                    id=uuid4(),
                     user_id=user_id,
                     provider=ProviderName.POLAR,
                     source=ProviderName.POLAR,
@@ -1137,7 +1129,6 @@ class Polar247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.POLAR_SLEEP_SKIN_TEMPERATURE,
-                        id=uuid4(),
                         user_id=user_id,
                         provider=ProviderName.POLAR,
                         source=ProviderName.POLAR,
@@ -1151,7 +1142,6 @@ class Polar247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.POLAR_SLEEP_SKIN_TEMPERATURE,
-                        id=uuid4(),
                         user_id=user_id,
                         provider=ProviderName.POLAR,
                         source=ProviderName.POLAR,
@@ -1192,7 +1182,6 @@ class Polar247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.POLAR_SPO2_TEST,
-                        id=uuid4(),
                         user_id=user_id,
                         provider=ProviderName.POLAR,
                         source=ProviderName.POLAR,
@@ -1206,7 +1195,6 @@ class Polar247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.POLAR_SPO2_TEST,
-                        id=uuid4(),
                         user_id=user_id,
                         provider=ProviderName.POLAR,
                         source=ProviderName.POLAR,
@@ -1247,7 +1235,6 @@ class Polar247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.POLAR_WRIST_ECG,
-                        id=uuid4(),
                         user_id=user_id,
                         provider=ProviderName.POLAR,
                         source=ProviderName.POLAR,
@@ -1261,7 +1248,6 @@ class Polar247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.POLAR_WRIST_ECG,
-                        id=uuid4(),
                         user_id=user_id,
                         provider=ProviderName.POLAR,
                         source=ProviderName.POLAR,
@@ -1310,7 +1296,6 @@ class Polar247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.POLAR_PHYSICAL_INFO,
-                    id=uuid4(),
                     user_id=user_id,
                     provider=ProviderName.POLAR,
                     source=ProviderName.POLAR,

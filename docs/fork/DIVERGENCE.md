@@ -6,12 +6,12 @@ Upstream is [`the-momentum/open-wearables`](https://github.com/the-momentum/open
 
 | | |
 |---|---|
-| Generated | 2026-11-30 15:41 UTC |
-| Our ref | `HEAD` — 8d49ff97 (2026-11-20) Merge pull request #141 from Michael-Dial/claude/eloquent-mendel-9a5aa3 |
-| Upstream `main` | 43cb7cde (2026-11-30) fix(backend): ingest elevation gain in workout push and activity summa… (#2123) |
-| Last common commit | 3dd1eac0 (2026-11-20) test: fix flaky parallel test runs |
-| Commits we are ahead | 153 |
-| Upstream commits not merged | 13 |
+| Generated | 2026-12-08 17:50 UTC |
+| Our ref | `HEAD` — 73e1dff0 (2026-12-03) Merge pull request #145 from Michael-Dial/docs/homelab-move-rehearsal |
+| Upstream `main` | a189fe61 (2026-12-08) fix(backend): don't fail an SDK batch when another one creates the connection first (#2174) |
+| Last common commit | 43cb7cde (2026-11-30) fix(backend): ingest elevation gain in workout push and activity summa… (#2123) |
+| Commits we are ahead | 163 |
+| Upstream commits not merged | 16 |
 | Latest sync tag | _none yet_ |
 
 ## How to use this
@@ -28,17 +28,17 @@ git diff upstream-sync/<date>..HEAD
 git show upstream/main:<path>
 
 # which of our commits touched a file
-git log --oneline 3dd1eac057e844a94488c329d5a39f1e7f853ede..HEAD -- <path>
+git log --oneline 43cb7cdec4618d6f6913f6940e25dccec9e3034c..HEAD -- <path>
 ```
 
 Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md).
 
-> **13 upstream commits are not merged yet.** The table below compares against the
+> **16 upstream commits are not merged yet.** The table below compares against the
 > last common commit, so it does not include changes upstream has made since.
 
 ## Diverged files
 
-735 files: 3 deleted, 479 fork-only, 253 modified.
+744 files: 3 deleted, 485 fork-only, 256 modified.
 
 ### `backend`
 
@@ -107,7 +107,7 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/app/repositories/data_point_series_repository.py` | modified | +337/-82 |
 | `backend/app/repositories/data_source_repository.py` | modified | +1405/-342 |
 | `backend/app/repositories/device_repository.py` | fork-only | — |
-| `backend/app/repositories/event_record_repository.py` | modified | +716/-161 |
+| `backend/app/repositories/event_record_repository.py` | modified | +743/-166 |
 | `backend/app/repositories/health_score_repository.py` | modified | +164/-34 |
 | `backend/app/repositories/heart_rate_sensor_repository.py` | fork-only | — |
 | `backend/app/repositories/provider_credential_repository.py` | fork-only | — |
@@ -150,9 +150,9 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/app/schemas/providers/mobile_sdk/sleep_state.py` | modified | +5/-1 |
 | `backend/app/schemas/providers/mobile_sdk/sync_request.py` | modified | +6/-0 |
 | `backend/app/schemas/providers/oura/imports.py` | modified | +16/-0 |
-| `backend/app/schemas/providers/polar/__init__.py` | modified | +18/-0 |
+| `backend/app/schemas/providers/polar/__init__.py` | modified | +15/-0 |
 | `backend/app/schemas/providers/polar/exercise_import.py` | modified | +45/-14 |
-| `backend/app/schemas/providers/polar/physical_info.py` | fork-only | — |
+| `backend/app/schemas/providers/polar/physical_info.py` | modified | +10/-4 |
 | `backend/app/schemas/providers/polar/v4.py` | fork-only | — |
 | `backend/app/schemas/providers/strava/activity_import.py` | modified | +25/-0 |
 | `backend/app/schemas/providers/suunto/workout_import.py` | modified | +2/-0 |
@@ -174,7 +174,7 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/app/services/devices/identity.py` | fork-only | — |
 | `backend/app/services/devices/sdk_identities.py` | fork-only | — |
 | `backend/app/services/devices/source_observations.py` | fork-only | — |
-| `backend/app/services/event_record_service.py` | modified | +213/-26 |
+| `backend/app/services/event_record_service.py` | modified | +216/-27 |
 | `backend/app/services/fit_parser.py` | modified | +66/-0 |
 | `backend/app/services/heart_rate_sensor_service.py` | fork-only | — |
 | `backend/app/services/manual_import_service.py` | fork-only | — |
@@ -202,18 +202,18 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/app/services/providers/google_health/data_247.py` | modified | +135/-1 |
 | `backend/app/services/providers/google_health/helpers.py` | modified | +42/-0 |
 | `backend/app/services/providers/google_health/oauth.py` | modified | +10/-6 |
-| `backend/app/services/providers/google_health/sleep.py` | modified | +12/-1 |
+| `backend/app/services/providers/google_health/sleep.py` | modified | +10/-1 |
 | `backend/app/services/providers/google_health/webhook_handler.py` | modified | +9/-4 |
 | `backend/app/services/providers/google_health/webhook_service.py` | modified | +8/-5 |
-| `backend/app/services/providers/google_health/workouts.py` | modified | +9/-0 |
+| `backend/app/services/providers/google_health/workouts.py` | modified | +33/-2 |
 | `backend/app/services/providers/manual/__init__.py` | fork-only | — |
 | `backend/app/services/providers/manual/strategy.py` | fork-only | — |
 | `backend/app/services/providers/oura/data_247.py` | modified | +241/-2 |
 | `backend/app/services/providers/oura/oauth.py` | modified | +8/-6 |
 | `backend/app/services/providers/oura/webhook_handler.py` | modified | +9/-4 |
 | `backend/app/services/providers/oura/webhook_service.py` | modified | +7/-7 |
-| `backend/app/services/providers/polar/coverage.py` | modified | +29/-1 |
-| `backend/app/services/providers/polar/data_247.py` | modified | +535/-98 |
+| `backend/app/services/providers/polar/coverage.py` | modified | +29/-3 |
+| `backend/app/services/providers/polar/data_247.py` | modified | +504/-126 |
 | `backend/app/services/providers/polar/oauth.py` | modified | +52/-11 |
 | `backend/app/services/providers/polar/strategy.py` | modified | +3/-0 |
 | `backend/app/services/providers/polar/v4_data.py` | fork-only | — |
@@ -250,7 +250,7 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/app/services/sdk/import_service.py` | modified | +109/-19 |
 | `backend/app/services/sdk/measurement_window.py` | fork-only | — |
 | `backend/app/services/sdk/record_metadata.py` | fork-only | — |
-| `backend/app/services/sdk/sleep_service.py` | modified | +254/-142 |
+| `backend/app/services/sdk/sleep_service.py` | modified | +261/-152 |
 | `backend/app/services/seed_data/service.py` | modified | +2/-1 |
 | `backend/app/services/series_export_service.py` | fork-only | — |
 | `backend/app/services/source_activity_service.py` | fork-only | — |
@@ -310,12 +310,15 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/migrations/versions/2026_11_05_1200-a7c3e9d51f20_merge_upstream_sleep_finality_into_fork.py` | fork-only | — |
 | `backend/migrations/versions/2026_11_05_1914-cba2f797b561_data_source_observation.py` | fork-only | — |
 | `backend/migrations/versions/2026_11_06_2100-5d2e8a1c7b90_observation_serial_number.py` | fork-only | — |
+| `backend/migrations/versions/2026_11_30_1200-e4b9c2d7a1f3_device_history_clock_timestamp.py` | fork-only | — |
 | `backend/scripts/audit_heart_rate_feeds.py` | fork-only | — |
 | `backend/scripts/check_patch_targets.py` | fork-only | — |
 | `backend/scripts/data_migrations/backfill_device_types.py` | modified | +24/-8 |
 | `backend/scripts/data_migrations/backfill_garmin_sleep_end_datetime.py` | modified | +7/-4 |
 | `backend/scripts/data_migrations/clear_relayed_host_models.py` | modified | +30/-8 |
+| `backend/scripts/data_migrations/dedupe_connectionless_twins.py` | fork-only | — |
 | `backend/scripts/data_migrations/dedupe_polar_sleep.py` | modified | +3/-3 |
+| `backend/scripts/data_migrations/dedupe_sleep_by_external_id.py` | modified | +11/-9 |
 | `backend/scripts/data_migrations/fix_polar_workout_utc_offset.py` | deleted | +0/-196 |
 | `backend/scripts/data_migrations/merge_duplicate_data_sources.py` | modified | +77/-25 |
 | `backend/scripts/data_migrations/reclassify_data_source_device_type.py` | fork-only | — |
@@ -391,7 +394,7 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/tests/providers/google_health/test_google_vo2_estimate.py` | fork-only | — |
 | `backend/tests/providers/oura/test_oura_ring_record.py` | fork-only | — |
 | `backend/tests/providers/oura/test_ring_configuration.py` | fork-only | — |
-| `backend/tests/providers/polar/test_polar_247.py` | modified | +190/-60 |
+| `backend/tests/providers/polar/test_polar_247.py` | modified | +204/-68 |
 | `backend/tests/providers/polar/test_polar_day_offset_fallback.py` | fork-only | — |
 | `backend/tests/providers/polar/test_polar_oauth.py` | modified | +100/-36 |
 | `backend/tests/providers/polar/test_polar_performance_metrics.py` | fork-only | — |
@@ -399,7 +402,7 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/tests/providers/polar/test_polar_rr_samples.py` | fork-only | — |
 | `backend/tests/providers/polar/test_polar_v4.py` | fork-only | — |
 | `backend/tests/providers/polar/test_polar_v4_workouts.py` | fork-only | — |
-| `backend/tests/providers/polar/test_polar_webhook_persistence.py` | modified | +20/-2 |
+| `backend/tests/providers/polar/test_polar_webhook_persistence.py` | modified | +24/-5 |
 | `backend/tests/providers/polar/test_polar_workouts.py` | modified | +129/-65 |
 | `backend/tests/providers/strava/test_strava_device_attribution.py` | fork-only | — |
 | `backend/tests/providers/strava/test_strava_device_provenance.py` | fork-only | — |
@@ -421,7 +424,7 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/tests/repositories/test_data_source_per_account.py` | fork-only | — |
 | `backend/tests/repositories/test_data_source_repository.py` | modified | +368/-44 |
 | `backend/tests/repositories/test_device_type_priority_repository.py` | modified | +4/-2 |
-| `backend/tests/repositories/test_event_record_repository.py` | modified | +43/-1 |
+| `backend/tests/repositories/test_event_record_repository.py` | modified | +82/-1 |
 | `backend/tests/repositories/test_health_score_repository.py` | modified | +47/-0 |
 | `backend/tests/repositories/test_multi_account_connections.py` | fork-only | — |
 | `backend/tests/repositories/test_provider_priority_repository.py` | modified | +8/-4 |
@@ -431,7 +434,9 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/tests/scripts/test_audit_heart_rate_feeds.py` | fork-only | — |
 | `backend/tests/scripts/test_backfill_device_types.py` | modified | +23/-2 |
 | `backend/tests/scripts/test_clear_relayed_host_models.py` | modified | +73/-1 |
+| `backend/tests/scripts/test_dedupe_connectionless_twins.py` | fork-only | — |
 | `backend/tests/scripts/test_dedupe_polar_sleep.py` | modified | +2/-2 |
+| `backend/tests/scripts/test_dedupe_sleep_by_external_id.py` | modified | +29/-1 |
 | `backend/tests/scripts/test_fix_polar_workout_utc_offset.py` | deleted | +0/-338 |
 | `backend/tests/scripts/test_merge_duplicate_data_sources.py` | modified | +153/-1 |
 | `backend/tests/scripts/test_relabel_apple_wrist_temp_to_skin_temp.py` | fork-only | — |
@@ -449,7 +454,7 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `backend/tests/services/test_provider_settings_service.py` | modified | +6/-6 |
 | `backend/tests/services/test_record_metadata.py` | fork-only | — |
 | `backend/tests/services/test_relay_dedup.py` | fork-only | — |
-| `backend/tests/services/test_sleep_service.py` | modified | +639/-373 |
+| `backend/tests/services/test_sleep_service.py` | modified | +700/-617 |
 | `backend/tests/services/test_summaries_service.py` | modified | +414/-59 |
 | `backend/tests/services/test_timeseries_estimate_method.py` | fork-only | — |
 | `backend/tests/services/test_user_connection_service.py` | modified | +40/-1 |
@@ -483,12 +488,12 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `docs/developer-portal/settings/providers.mdx` | modified | +36/-6 |
 | `docs/docs.json` | modified | +21/-1 |
 | `docs/openapi.json` | modified | +20104/-10402 |
-| `docs/providers/coverage.mdx` | modified | +41/-5 |
+| `docs/providers/coverage.mdx` | modified | +45/-9 |
 | `docs/providers/fitbit-api-integration.mdx` | modified | +1/-1 |
 | `docs/providers/garmin-api-integration.mdx` | modified | +18/-1 |
 | `docs/providers/google-api-integration.mdx` | modified | +22/-4 |
 | `docs/providers/oura-api-integration.mdx` | modified | +1/-1 |
-| `docs/providers/polar-api-integration.mdx` | modified | +158/-4 |
+| `docs/providers/polar-api-integration.mdx` | modified | +159/-5 |
 | `docs/providers/sensorbio-api-integration.mdx` | modified | +1/-1 |
 | `docs/providers/strava-api-integration.mdx` | modified | +154/-1 |
 | `docs/providers/suunto-api-integration.mdx` | modified | +1/-1 |
@@ -787,7 +792,7 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | File | Status | +/- |
 |---|---|---|
 | `AGENTS.md` | modified | +63/-0 |
-| `CLAUDE.md` | modified | +29/-0 |
+| `CLAUDE.md` | modified | +45/-0 |
 | `Makefile` | modified | +13/-0 |
 | `docker-compose.prod.yml` | fork-only | — |
 ### `tooling`
@@ -797,6 +802,10 @@ Rationale for each intentional divergence lives in [DECISIONS.md](./DECISIONS.md
 | `.ai/skills/upstream-sync/SKILL.md` | fork-only | — |
 | `.github/ci-policy/VERSION` | fork-only | — |
 | `.github/ci-policy/check_workflows.py` | fork-only | — |
+| `.github/scripts/ci_route.py` | fork-only | — |
+| `.github/scripts/circleci_run.py` | fork-only | — |
+| `.github/scripts/ios_remote.py` | fork-only | — |
+| `.github/scripts/ios_route.py` | fork-only | — |
 | `.github/workflows/build.yml` | fork-only | — |
 | `.github/workflows/ci.yml` | modified | +105/-0 |
 | `.github/workflows/promote-osu.yml` | fork-only | — |

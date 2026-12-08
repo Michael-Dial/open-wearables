@@ -8,9 +8,10 @@ source a row ends up on, not merely that it was stored.
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -472,14 +473,12 @@ class TestRefile:
         )
         hr = SeriesTypeDefinitionFactory.get_or_create_heart_rate()
         in_workout = SeriesSample(
-            id=uuid4(),
             data_source_id=shared.id,
             recorded_at=AFTER + timedelta(minutes=30),
             value=Decimal(150),
             series_type_definition_id=hr.id,
         )
         overnight = SeriesSample(
-            id=uuid4(),
             data_source_id=shared.id,
             recorded_at=AFTER + timedelta(hours=14),
             value=Decimal(48),
@@ -498,8 +497,17 @@ class TestRefile:
         db.expire_all()
         assert db.get(EventRecord, workout.id).data_source_id == shared.id
         assert db.get(EventRecord, night.id).data_source_id == venu.id
-        assert db.get(SeriesSample, in_workout.id).data_source_id == shared.id
-        assert db.get(SeriesSample, overnight.id).data_source_id == venu.id
+
+        def source_at(at: datetime) -> UUID:
+            # series_sample has no id; a refiled row keeps its type and time and changes its source.
+            return db.scalars(
+                select(SeriesSample.data_source_id).where(
+                    SeriesSample.series_type_definition_id == hr.id, SeriesSample.recorded_at == at
+                )
+            ).one()
+
+        assert source_at(AFTER + timedelta(minutes=30)) == shared.id
+        assert source_at(AFTER + timedelta(hours=14)) == venu.id
 
     def test_on_garmin_an_archived_day_of_a_named_source_stays_and_is_counted(
         self, db: Session, user: User, garmin: UserConnection

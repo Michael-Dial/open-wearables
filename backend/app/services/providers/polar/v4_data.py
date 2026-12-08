@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta, timezone
 from http import HTTPStatus
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import select
 
@@ -292,7 +292,6 @@ class PolarV4Data:
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.POLAR_PPI,
-                            id=uuid4(),
                             user_id=user_id,
                             provider=ProviderName.POLAR,
                             source=ProviderName.POLAR,

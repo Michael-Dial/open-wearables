@@ -18,10 +18,6 @@ from .events import (
     WorkoutTotals,
 )
 from .heart_rate_sensors import HeartRateSensorRun, HeartRateSensorSource, HeartRateSensorsResponse
-from .resilience import (
-    DailyHrvScore,
-    HrvCvScoreResult,
-)
 from .summaries import (
     ActivitySummary,
     ActivityTotals,
@@ -43,9 +39,6 @@ __all__ = [
     "HeartRateSensorRun",
     "HeartRateSensorSource",
     "HeartRateSensorsResponse",
-    # Resilience scores
-    "DailyHrvScore",
-    "HrvCvScoreResult",
     # Data point responses
     "SeriesStats",
     "TimeSeriesSample",

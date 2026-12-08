@@ -303,7 +303,6 @@ class ImportService:
         def add(recorded_at: datetime, series_type: SeriesType, value: float) -> None:
             result.append(
                 TimeSeriesSampleCreate(
-                    id=uuid4(),
                     **source_fields,
                     recorded_at=recorded_at,
                     value=Decimal(str(value)),
@@ -454,7 +453,6 @@ class ImportService:
 
             sample = TimeSeriesSampleCreate(
                 route=SampleRoute.SDK_RECORDS,
-                id=uuid4(),
                 external_id=rjson.id,
                 user_id=user_uuid,
                 source=original_source_name,
@@ -532,7 +530,6 @@ class ImportService:
                 time_series_samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.SDK_WORKOUT_STATISTICS,
-                        id=uuid4(),
                         external_id=None,
                         user_id=user_uuid,
                         source=source_name,

@@ -19,8 +19,6 @@ class CeleryTask(StrEnum):
     DETECT_DEVICE_SWITCHES = f"{_PREFIX}.detect_device_switches_task.detect_device_switches"
     EMIT_WEBHOOK_EVENT = f"{_PREFIX}.emit_webhook_event_task.emit_webhook_event"
     DISPATCH_EXTENSION_EVENTS = f"{_PREFIX}.extension_events_task.dispatch_extension_events"
-    FILL_MISSING_RESILIENCE_SCORES = f"{_PREFIX}.fill_missing_resilience_scores_task.fill_missing_resilience_scores"
-    FILL_MISSING_SLEEP_SCORES = f"{_PREFIX}.fill_missing_sleep_scores_task.fill_missing_sleep_scores"
     FINALIZE_STALE_SLEEPS = f"{_PREFIX}.finalize_stale_sleep_task.finalize_stale_sleeps"
     GARMIN_START_FULL_BACKFILL = f"{_PREFIX}.garmin.backfill_task.start_full_backfill"
     GARMIN_TRIGGER_NEXT_PENDING_TYPE = f"{_PREFIX}.garmin.backfill_task.trigger_next_pending_type"

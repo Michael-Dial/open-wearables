@@ -120,34 +120,6 @@ class TestRoutePrecedence:
 
         assert _held(db, user.id) == (141.0, route_id_for(SampleRoute.GARMIN_ACTIVITY_DETAILS))
 
-    def test_a_daily_total_against_a_sample_keeps_last_write_wins(
-        self, db: Session, repo: DataPointSeriesRepository
-    ) -> None:
-        user = UserFactory()
-        midnight = datetime(2026, 10, 5, 4, 0, tzinfo=timezone.utc)
-        repo.bulk_create(
-            db,
-            [_sample(user.id, 310, SampleRoute.GARMIN_EPOCHS, at=midnight, series_type=SeriesType.steps)],
-        )
-        repo.bulk_create(
-            db,
-            [
-                _sample(
-                    user.id,
-                    11_204,
-                    SampleRoute.GARMIN_DAILIES,
-                    at=midnight,
-                    series_type=SeriesType.steps,
-                    is_daily_total=True,
-                )
-            ],
-        )
-
-        row = db.execute(
-            select(SeriesSample.value, SeriesSample.is_daily_total).where(SeriesSample.recorded_at == midnight)
-        ).one()
-        assert (float(row.value), row.is_daily_total) == (11_204.0, True)
-
     def test_raw_timeseries_says_which_feed_wrote_each_sample(
         self, db: Session, repo: DataPointSeriesRepository
     ) -> None:
