@@ -22,8 +22,9 @@ What this deliberately does not carry:
 
 Rows already on the target are skipped, never overwritten, so an import can be
 re-run to pick up what the source wrote since. A row the target refuses because a
-*different* row already holds one of its unique values (the same sample under another
-id, say) is counted as ``displaced``; rows that hang off a displaced row are dropped
+*different* row already holds one of its unique values (the user's personal record
+under another id, say) is counted as ``displaced``; a sample has no id, so one already
+there under its source, type and second is simply present; rows that hang off a displaced row are dropped
 (``orphaned``) or have that reference cleared, as the foreign key's ``ON DELETE``
 says. The user row itself displaced, by another user with the same
 ``external_user_id``, stops the import before anything else is written: that is a
@@ -46,7 +47,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from sqlalchemy import Column, Engine, ForeignKey, Table, select, text
+from sqlalchemy import Column, Engine, ForeignKey, Table, literal_column, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -423,7 +424,9 @@ class _Importer:
         )
         if not referenced:
             # Counted from RETURNING: a multi-row INSERT through the session reports no rowcount.
-            inserted = len(self.db.execute(statement.returning(*pk)).all())
+            # A table without a primary key (series_sample) returns a constant per row written.
+            returning = pk or [literal_column("1")]
+            inserted = len(self.db.execute(statement.returning(*returning)).all())
             skipped = len(rows) - inserted
             stats.inserted += inserted
             # Without a parent role, a skipped row's cause does not matter downstream; tell
@@ -435,6 +438,8 @@ class _Importer:
                 stats.already_present += len(present) - inserted
                 stats.displaced += len(rows) - len(present)
             else:
+                # Without a single-column primary key the conflicting unique key is the row's
+                # identity (series_sample's source, type and second): the row is already there.
                 stats.already_present += skipped
             return
         key = pk[0]

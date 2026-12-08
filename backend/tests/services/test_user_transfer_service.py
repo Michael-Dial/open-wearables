@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
-from app.models import DataSource, SeriesSample, User, UserConnection
+from app.models import DataSource, PersonalRecord, SeriesSample, User, UserConnection
 from app.schemas.auth.connection_status import ConnectionStatus
 from app.services.user_transfer_service import (
     EXCLUDED_TABLES,
@@ -284,7 +284,9 @@ class TestPartialStreams:
         with pytest.raises(TransferIncompleteError):
             import_lines(db, lines[:cut])
         assert db.get(User, user.id) is not None
-        assert db.execute(select(SeriesSample.id).join(DataSource).where(DataSource.user_id == user.id)).first() is None
+        assert (
+            db.execute(select(SeriesSample.value).join(DataSource).where(DataSource.user_id == user.id)).first() is None
+        )
 
         result = import_lines(db, lines)
 
@@ -302,44 +304,40 @@ class TestPartialStreams:
 
         with pytest.raises(TransferIncompleteError, match="series_sample"):
             import_lines(db, lines)
-        assert db.execute(select(SeriesSample.id).join(DataSource).where(DataSource.user_id == user.id)).first() is None
+        assert (
+            db.execute(select(SeriesSample.value).join(DataSource).where(DataSource.user_id == user.id)).first() is None
+        )
 
 
 class TestDisplacedRows:
-    def test_a_sample_the_target_holds_under_another_id_is_counted_not_duplicated(self, db: Session) -> None:
+    def test_a_row_the_target_holds_under_another_id_is_counted_not_duplicated(self, db: Session) -> None:
         user = _participant(db)
         lines = _export(db, user.id)
         _delete_user(db, user.id)
         import_lines(db, lines)
-        first = (
-            db.execute(
-                select(SeriesSample)
-                .join(DataSource)
-                .where(DataSource.user_id == user.id)
-                .order_by(SeriesSample.recorded_at)
-            )
-            .scalars()
-            .first()
-        )
-        assert first is not None
-        # The target's own copy of that second, under an id of its own.
-        replacement = SeriesSample(
-            id=uuid4(),
-            data_source_id=first.data_source_id,
-            series_type_definition_id=first.series_type_definition_id,
-            recorded_at=first.recorded_at,
-            value=first.value,
-        )
-        db.delete(first)
+        record = db.execute(select(PersonalRecord).where(PersonalRecord.user_id == user.id)).scalar_one()
+        # The target's own personal record for this user, under an id of its own.
+        db.delete(record)
         db.flush()
-        db.add(replacement)
+        db.add(PersonalRecord(id=uuid4(), user_id=user.id))
         db.flush()
 
         result = import_lines(db, lines)
 
-        assert result.tables["series_sample"].displaced == 1
-        assert result.tables["series_sample"].already_present == 4
-        assert result.tables["series_sample"].inserted == 0
+        assert result.tables["personal_record"].displaced == 1
+        assert result.tables["personal_record"].inserted == 0
+
+    def test_a_sample_already_on_the_target_is_present_not_displaced(self, db: Session) -> None:
+        """A sample has no id: its source, type and second are what it is."""
+        user = _participant(db)
+        lines = _export(db, user.id)
+        _delete_user(db, user.id)
+        import_lines(db, lines)
+
+        result = import_lines(db, lines)
+
+        assert result.tables["series_sample"].already_present == 5
+        assert result.tables["series_sample"].displaced == 0
 
 
 def test_more_rows_than_one_statement_can_bind(db: Session) -> None:
@@ -351,7 +349,6 @@ def test_more_rows_than_one_statement_can_bind(db: Session) -> None:
         insert(SeriesSample),
         [
             {
-                "id": uuid4(),
                 "data_source_id": source.id,
                 "series_type_definition_id": heart_rate,
                 "recorded_at": T0 + timedelta(minutes=1, seconds=i),

@@ -53,7 +53,7 @@ def _sample(
 
 def _value(db: Session, sample: SeriesSample) -> Decimal:
     db.expire_all()
-    return db.get(SeriesSample, sample.id).value
+    return db.get(SeriesSample, (sample.data_source_id, sample.series_type_definition_id, sample.recorded_at)).value
 
 
 class TestScaleAppleXmlPercentages:

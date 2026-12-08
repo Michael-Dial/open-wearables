@@ -191,7 +191,6 @@ class Withings247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.WITHINGS_MEASURE,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     provider=self.provider_name,
@@ -331,7 +330,6 @@ class Withings247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.WITHINGS_ACTIVITY,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         provider=self.provider_name,
@@ -351,7 +349,6 @@ class Withings247Data(Base247DataTemplate):
                     samples.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.WITHINGS_ACTIVITY,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             provider=self.provider_name,
@@ -477,7 +474,6 @@ class Withings247Data(Base247DataTemplate):
                 samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.WITHINGS_INTRADAY,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         provider=self.provider_name,
@@ -871,7 +867,6 @@ class Withings247Data(Base247DataTemplate):
         return [
             TimeSeriesSampleCreate(
                 route=SampleRoute.WITHINGS_SLEEP,
-                id=uuid4(),
                 user_id=user_id,
                 provider=self.provider_name,
                 source=self.provider_name,

@@ -82,7 +82,9 @@ is missing, and leaves alone a connection that has since been re-enrolled. A row
 changed in place on the source after it was copied keeps the target's copy.
 
 A row the target refuses because a **different** row already holds one of its unique
-values (the same sample under another id) is counted as `displaced`. Rows that hang off
+values (the user's personal record under another id) is counted as `displaced`. A
+sample has no id of its own: one the target already holds at the same source, type and
+second is counted as already there. Rows that hang off
 a displaced row are dropped (`orphaned`), or have that reference cleared
 (`reference_cleared`) where the foreign key is `ON DELETE SET NULL`.
 

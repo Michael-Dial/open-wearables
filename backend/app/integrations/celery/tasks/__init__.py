@@ -17,8 +17,6 @@ from .delete_user_webhook_payloads_task import delete_user_webhook_payloads
 from .detect_device_switches_task import detect_device_switches
 from .emit_webhook_event_task import emit_webhook_event
 from .extension_events_task import dispatch_extension_events
-from .fill_missing_resilience_scores_task import fill_missing_resilience_scores
-from .fill_missing_sleep_scores_task import fill_missing_sleep_scores
 from .finalize_stale_sleep_task import finalize_stale_sleeps
 from .garmin.backfill_task import (
     start_full_backfill as start_garmin_full_backfill,
@@ -66,10 +64,6 @@ __all__ = [
     "backfill_data_type_coverage",
     # Apple XML multipart uploads
     "complete_and_process_aws_upload",
-    # Sleep score calculation
-    "fill_missing_sleep_scores",
-    # Resilience score calculation
-    "fill_missing_resilience_scores",
     # Other tasks
     "dispatch_extension_events",
     "classify_sleep_naps",

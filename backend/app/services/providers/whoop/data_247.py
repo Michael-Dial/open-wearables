@@ -446,7 +446,6 @@ class Whoop247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.WHOOP_DAILY,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=start_dt,
@@ -675,7 +674,6 @@ class Whoop247Data(Base247DataTemplate):
                     samples_to_create.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.WHOOP_DAILY,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=recorded_at,
@@ -703,7 +701,6 @@ class Whoop247Data(Base247DataTemplate):
                     samples_to_create.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.WHOOP_DAILY,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=recorded_at,
@@ -862,7 +859,6 @@ class Whoop247Data(Base247DataTemplate):
                     samples_to_create.append(
                         TimeSeriesSampleCreate(
                             route=SampleRoute.WHOOP_DAILY,
-                            id=uuid4(),
                             user_id=user_id,
                             source=self.provider_name,
                             recorded_at=timestamp,
@@ -1144,7 +1140,6 @@ class Whoop247Data(Base247DataTemplate):
         daily_samples = [
             TimeSeriesSampleCreate(
                 route=SampleRoute.WHOOP_DAILY,
-                id=uuid4(),
                 user_id=user_id,
                 source=self.provider_name,
                 recorded_at=recorded_at,

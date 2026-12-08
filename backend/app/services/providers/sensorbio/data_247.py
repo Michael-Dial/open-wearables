@@ -427,7 +427,6 @@ class SensorBio247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.SENSORBIO_DAILY,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=timestamp,
@@ -616,7 +615,6 @@ class SensorBio247Data(Base247DataTemplate):
                 all_samples.append(
                     TimeSeriesSampleCreate(
                         route=SampleRoute.SENSORBIO_BIOMETRICS,
-                        id=uuid4(),
                         user_id=user_id,
                         source=self.provider_name,
                         recorded_at=timestamp,
@@ -743,7 +741,6 @@ class SensorBio247Data(Base247DataTemplate):
             samples.append(
                 TimeSeriesSampleCreate(
                     route=SampleRoute.SENSORBIO_DAILY,
-                    id=uuid4(),
                     user_id=user_id,
                     source=self.provider_name,
                     recorded_at=timestamp,

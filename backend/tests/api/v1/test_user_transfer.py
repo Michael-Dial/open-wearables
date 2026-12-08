@@ -96,7 +96,7 @@ class TestPull:
 
         assert route.calls.last.request.headers["X-Open-Wearables-API-Key"] == "sk-source"
         assert result.complete
-        samples = db.execute(select(SeriesSample.id).join(DataSource).where(DataSource.user_id == user.id)).all()
+        samples = db.execute(select(SeriesSample.value).join(DataSource).where(DataSource.user_id == user.id)).all()
         assert len(samples) == 5
 
     def test_a_refusal_from_the_source_is_reported(self, db: Session, respx_mock: respx.MockRouter) -> None:

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, create_autospec, patch
 from uuid import UUID, uuid4
 
+from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from app.repositories.data_type_coverage_repository import data_type_coverage_repository
@@ -486,6 +487,35 @@ class TestEnsureSdkConnection:
 
         assert emit.call_count == 1
         assert emit.call_args.kwargs["connected_at"] == first.created_at.isoformat()
+
+    def test_the_lookup_runs_under_a_lock_per_account(self, db: Session, mocker: MockerFixture) -> None:
+        """Fork: no unique (user, provider) index, so concurrent first batches are serialized by a lock.
+
+        Upstream inserts with ON CONFLICT (user_id, provider); the fork lets a user hold several accounts
+        of one provider, so it takes a transaction-scoped advisory lock keyed by account before the lookup.
+        """
+        user = UserFactory()
+        calls: list[str] = []
+        execute = db.execute
+
+        def spy(statement: object, *args: object, **kwargs: object) -> object:
+            if "pg_advisory_xact_lock" in str(statement):
+                calls.append("lock")
+            return execute(statement, *args, **kwargs)
+
+        mocker.patch.object(db, "execute", side_effect=spy)
+        lookup = user_connection_service.crud.get_by_user_and_provider
+        mocker.patch.object(
+            user_connection_service.crud,
+            "get_by_user_and_provider",
+            side_effect=lambda *a, **k: calls.append("lookup") or lookup(*a, **k),
+        )
+
+        first = user_connection_service.ensure_sdk_connection(db, user.id, "health_connect")
+        second = user_connection_service.ensure_sdk_connection(db, user.id, "health_connect")
+
+        assert calls[:2] == ["lock", "lookup"]
+        assert second.id == first.id
 
 
 class TestUserConnectionServiceDeregisterFromProvider:

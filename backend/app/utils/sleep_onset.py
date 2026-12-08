@@ -51,7 +51,7 @@ Span = tuple[float, float]
 
 
 class SleepOnsetMetrics(BaseModel):
-    """Latency and WASO derived from stage intervals. See ``app.algorithms.sleep_onset``."""
+    """Latency and WASO derived from stage intervals. See ``app.utils.sleep_onset``."""
 
     onset_time: datetime = Field(..., description="Start of the first interval scored as sleep")
     latency_minutes: float | None = Field(

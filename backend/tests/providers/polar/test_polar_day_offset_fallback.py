@@ -138,9 +138,9 @@ class TestADayWithNoSleepRecord:
         _webhook(data_247, db, user, PolarWebhookEventType.ACTIVITY_SUMMARY, f"/v3/users/activities/{DAY}")
 
         rows = _rows(db, user.id, SeriesType.steps)
-        assert [(r.recorded_at.isoformat(), r.is_daily_total, int(r.value)) for r in rows] == [
-            ("2026-09-10T18:00:00+00:00", None, 150),
-            ("2026-09-10T18:10:00+00:00", None, 0),
+        assert [(r.recorded_at.isoformat(), int(r.value)) for r in rows] == [
+            ("2026-09-10T18:00:00+00:00", 150),
+            ("2026-09-10T18:10:00+00:00", 0),
         ]
         assert _day_totals(db, user.id, SeriesType.steps) == [("2026-09-10", 6_210)]
 
@@ -177,9 +177,9 @@ class TestADayWithASleepRecord:
             )
 
         rows = _rows(db, user.id, SeriesType.steps)
-        assert [(r.recorded_at.isoformat(), r.is_daily_total) for r in rows] == [
-            ("2026-09-10T18:00:00+00:00", None),
-            ("2026-09-10T18:10:00+00:00", None),
+        assert [r.recorded_at.isoformat() for r in rows] == [
+            "2026-09-10T18:00:00+00:00",
+            "2026-09-10T18:10:00+00:00",
         ]
         assert [total for _, total in _day_totals(db, user.id, SeriesType.steps)] == [6_210]
 

@@ -263,7 +263,6 @@ class XMLService:
 
         sample = TimeSeriesSampleCreate(
             route=SampleRoute.APPLE_XML_RECORDS,
-            id=uuid4(),
             external_id=None,
             user_id=user_id,
             source=writer,

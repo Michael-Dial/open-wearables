@@ -4,11 +4,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.algorithms.sleep_onset import SleepOnsetMetrics
 from app.schemas.enums import EntrySource, WorkoutIntensity
 from app.schemas.model_crud.activities import SleepStage
 from app.schemas.model_crud.activities.zones import HRZones, PowerZones
 from app.schemas.utils import SourceMetadata, SourceProvenance
+from app.utils.sleep_onset import SleepOnsetMetrics
 
 from .summaries import SleepStagesSummary
 
