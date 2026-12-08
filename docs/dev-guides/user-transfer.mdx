@@ -1,0 +1,112 @@
+---
+title: "Moving users between instances"
+description: "Copy a user, with everything recorded for them, from one Open Wearables instance to another under the same ids."
+---
+
+## In one paragraph
+
+An instance that is replaced (a home server moving to a managed cluster, say) has
+users whose data other systems point into by id: a study hub's link to a user, a
+night's `data_source_id`. A database dump and restore keeps those ids but replaces
+the whole target database and needs someone with access to it. A transfer copies
+**one user at a time over the API**: the target's background job streams the source's
+export of that user and writes every row under its own id. The target keeps its other
+users, and a transfer can be re-run to pick up what the source wrote since.
+
+## Running one
+
+On the **target**, with a target API key:
+
+```bash
+curl -X POST https://target.example.org/api/v1/users/transfers \
+  -H "X-Open-Wearables-API-Key: $TARGET_KEY" -H "Content-Type: application/json" \
+  -d '{"source_url": "https://source.example.org",
+       "source_api_key": "'"$SOURCE_KEY"'",
+       "user_ids": ["c8df5687-…", "f85dc8f2-…"]}'
+```
+
+The answer is one job per user. Poll each:
+
+```bash
+curl https://target.example.org/api/v1/users/transfers/$JOB_ID \
+  -H "X-Open-Wearables-API-Key: $TARGET_KEY"
+```
+
+`status` goes `queued` → `running` → `done` or `failed`. `result.tables` gives, per
+table, how many rows the source sent, how many were written, how many were already
+there, and how many were refused (below). It is updated as each table lands, so a long
+transfer shows its progress. Jobs are kept for 30 days.
+
+The source's key is handed to the job and not stored. The target's worker needs to
+reach the source's URL.
+
+To keep a copy instead, or to look at what would move, read the export directly:
+
+```bash
+curl -o user.ndjson.gz https://source.example.org/api/v1/users/$USER_ID/transfer-export \
+  -H "X-Open-Wearables-API-Key: $SOURCE_KEY"
+```
+
+## What moves and what does not
+
+Every table that belongs to the user moves: the user and personal record, connections,
+devices and their identities and history, data sources and observations, events with
+their sleep, workout, meal and cycle details and scores, every series sample
+(including archived days and the pre-aggregate backup), the aggregates and coverage,
+sync history, and beat-capture settings and windows. A test holds that every table
+with a path to `user` is either carried or listed as left out, so a table added later
+is a decision.
+
+Left out:
+
+| What | Why |
+|---|---|
+| Vendor OAuth tokens (`access_token`, `refresh_token`, `token_expires_at`) | A live credential bound to the source's vendor app. Two instances refreshing one token invalidate each other's (most vendors rotate the refresh token). |
+| OW's own SDK refresh tokens, invitation codes | Issued by and for the source. |
+| `created_by_api_key_id`, `created_by_developer_id` on the user | Ids of the source's keys and developers. `created_by_label` moves. |
+
+A connection that held a vendor token arrives **`expired`**. The participant signs in to
+that vendor again on the target, and the OAuth callback updates that same connection
+(it is matched by the vendor's account id), so its id, its data sources and every
+reference to them stay as they were. It must be the **same vendor account**: another
+account is a second connection. Connections without a token (phone SDK, manual) keep
+their status; a phone's first upload to the target reactivates an SDK connection.
+
+Stop syncing the user on the source once their transfer is done, before they
+re-enrol on the target.
+
+## Re-running, and rows the target refuses
+
+Rows already on the target are skipped, never overwritten. A re-run writes only what
+is missing, and leaves alone a connection that has since been re-enrolled. A row
+changed in place on the source after it was copied keeps the target's copy.
+
+A row the target refuses because a **different** row already holds one of its unique
+values (the same sample under another id) is counted as `displaced`. Rows that hang off
+a displaced row are dropped (`orphaned`), or have that reference cleared
+(`reference_cleared`) where the foreign key is `ON DELETE SET NULL`.
+
+Each table lands whole or not at all. A transfer that is cut off keeps the tables that
+finished; re-run it.
+
+## When it refuses
+
+Before writing a table, the job checks that it fits. It refuses, and says why, when:
+
+- **the two instances' columns differ** in any table carried. Run the same OW version on
+  both. Series types are the one mapping made: their ids are per-instance, so the
+  export names each by code;
+- **the target lacks a series type** the source used;
+- **a different user on the target holds the user's `external_user_id`**. That is
+  another person there, and merging into them would misfile every row. Nothing is
+  written for that user.
+
+## The format
+
+gzip-compressed NDJSON. A `header` line (format and version, the user, the source's
+alembic revision, series types by id and code, the connections that held a vendor
+token, what was left out), then per table a `table` line with its columns, `rows` lines
+of up to 1000 rows each, and an `end` line with the table's row count, then a `footer`
+with every count. The import checks each table's count and the footer, so a stream cut
+short is reported as incomplete, never taken as everything. The export reads one
+REPEATABLE READ snapshot, so its tables agree while the source keeps syncing.

@@ -45,6 +45,7 @@ from .send_email_task import send_invitation_email_task
 from .strava_stream_retry_task import retry_strava_stream_ingest
 from .sync_vendor_data_task import sync_vendor_data
 from .telemetry_task import send_telemetry_ping
+from .user_transfer_task import transfer_user
 from .webhook_push_task import process_webhook_push
 from .withings.notify_sync_task import sync_user_subscriptions as sync_withings_user_subscriptions
 
@@ -90,6 +91,7 @@ __all__ = [
     "sync_withings_user_subscriptions",
     "renew_oura_webhooks",
     "send_telemetry_ping",
+    "transfer_user",
     # Outgoing webhooks
     "emit_webhook_event",
     "delete_user_webhook_payloads",

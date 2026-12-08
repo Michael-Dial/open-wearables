@@ -10750,6 +10750,257 @@
         }
       }
     },
+    "/api/v1/users/{user_id}/transfer-export": {
+      "get": {
+        "tags": [
+          "External: User Transfer"
+        ],
+        "summary": "Export User For Transfer",
+        "description": "Every row recorded for one user, for importing into another OW instance.\n\ngzip-compressed NDJSON: a header (format, the series types by code, which connections\nheld a vendor token), then per table its columns, its rows in batches and its row\ncount, then a footer with every count. Read from one snapshot, so the tables agree\nwhile the source keeps syncing.\n\nVendor OAuth tokens, OW's own SDK refresh tokens and invitation codes, and the ids of\nthe developer and key that created the user are not included. Everything else is,\nwith its own ids. Usually read by `POST /users/transfers` on the target instance\nrather than by hand.",
+        "operationId": "export_user_for_transfer_api_v1_users__user_id__transfer_export_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "X-Open-Wearables-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Open-Wearables-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "gzip-compressed NDJSON; see the guide.",
+            "content": {
+              "application/gzip": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/transfers": {
+      "post": {
+        "tags": [
+          "External: User Transfer"
+        ],
+        "summary": "Start User Transfers",
+        "description": "Copy users from another OW instance into this one, under the same ids.\n\nOne background job per user: it streams the source's\n`GET /users/{user_id}/transfer-export` and writes the rows here, table by table.\nRows already here are skipped, never overwritten, so a job can be re-run to pick up\nwhat the source wrote since, or to finish one that was cut off.\n\nA connection that held a vendor token on the source arrives `expired`, with no\ntoken: the participant signs in to that vendor again here, and the sign-in updates\nthe same connection. Phone (SDK) and manual connections keep their status.\n\nThe job refuses, before writing, when the two instances' tables differ (run the same\nOW version on both), when this instance lacks a series type the source used, or when\na different user here already holds the user's `external_user_id`.\n\n`source_api_key` is passed to the job and not stored. Poll\n`GET /users/transfers/{job_id}` for progress.",
+        "operationId": "start_user_transfers_api_v1_users_transfers_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Open-Wearables-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Open-Wearables-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserTransferRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTransferJobs"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/transfers/{job_id}": {
+      "get": {
+        "tags": [
+          "External: User Transfer"
+        ],
+        "summary": "Get User Transfer",
+        "description": "A transfer job's state and, per table, how many rows arrived, were written, or were already here.\n\nKept for 30 days. `displaced` rows were refused because a different row here holds\none of their unique values; `orphaned` rows hung off one of those and were dropped.",
+        "operationId": "get_user_transfer_api_v1_users_transfers__job_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "X-Open-Wearables-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Open-Wearables-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTransferJob"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sdk/users/{user_id}/logs": {
       "post": {
         "tags": [
@@ -32619,6 +32870,240 @@
           "created_by"
         ],
         "title": "UserRead"
+      },
+      "UserTransferJob": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "queued_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Queued At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserTransferResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per table, what arrived and what was written; updated as each table lands."
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "user_id",
+          "source_url",
+          "status",
+          "queued_at"
+        ],
+        "title": "UserTransferJob"
+      },
+      "UserTransferJobs": {
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/UserTransferJob"
+            },
+            "type": "array",
+            "title": "Jobs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "jobs"
+        ],
+        "title": "UserTransferJobs"
+      },
+      "UserTransferRequest": {
+        "properties": {
+          "source_url": {
+            "type": "string",
+            "maxLength": 2083,
+            "minLength": 1,
+            "format": "uri",
+            "title": "Source Url",
+            "description": "The source instance's API base URL, without `/api/v1` (e.g. `https://ow.example.org`)."
+          },
+          "source_api_key": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Source Api Key",
+            "description": "An API key of the source instance. Used for this transfer only; never stored or returned."
+          },
+          "user_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "User Ids",
+            "description": "Users on the source, by id."
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_url",
+          "source_api_key",
+          "user_ids"
+        ],
+        "title": "UserTransferRequest",
+        "description": "Pull users, with everything recorded for them, from another OW instance into this one."
+      },
+      "UserTransferResult": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "source_exported_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Exported At"
+          },
+          "source_alembic_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Alembic Revision"
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          },
+          "connections_expired": {
+            "type": "integer",
+            "title": "Connections Expired"
+          },
+          "tables": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UserTransferTableResult"
+            },
+            "type": "object",
+            "title": "Tables"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "source_exported_at",
+          "source_alembic_revision",
+          "complete",
+          "connections_expired",
+          "tables"
+        ],
+        "title": "UserTransferResult"
+      },
+      "UserTransferTableResult": {
+        "properties": {
+          "sent": {
+            "type": "integer",
+            "title": "Sent"
+          },
+          "inserted": {
+            "type": "integer",
+            "title": "Inserted"
+          },
+          "already_present": {
+            "type": "integer",
+            "title": "Already Present"
+          },
+          "displaced": {
+            "type": "integer",
+            "title": "Displaced"
+          },
+          "orphaned": {
+            "type": "integer",
+            "title": "Orphaned"
+          },
+          "reference_cleared": {
+            "type": "integer",
+            "title": "Reference Cleared"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sent",
+          "inserted",
+          "already_present",
+          "displaced",
+          "orphaned",
+          "reference_cleared"
+        ],
+        "title": "UserTransferTableResult"
       },
       "UserUpdate": {
         "properties": {

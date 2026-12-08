@@ -34,6 +34,7 @@ from .sync_status import router as sync_status_router
 from .timeseries import router as timeseries_router
 from .token import router as token_router
 from .user_invitation_code import router as user_invitation_code_router
+from .user_transfer import router as user_transfer_router
 from .users import router as users_router
 from .vendor_workouts import router as vendor_workouts_router
 from .webhooks import router as providers_webhooks_router
@@ -56,6 +57,7 @@ v1_router.include_router(sync_status_router, tags=["External: Sync Status"])
 v1_router.include_router(vendor_workouts_router, prefix="/providers", tags=["System: Vendor Workouts"])
 v1_router.include_router(import_xml_router, tags=["External: Apple Health Import"])
 v1_router.include_router(import_manual_router, tags=["External: Manual Reference Import"])
+v1_router.include_router(user_transfer_router, tags=["External: User Transfer"])
 v1_router.include_router(sdk_logs_router, tags=["External: Mobile SDK"])
 v1_router.include_router(sdk_sync_router, tags=["External: Mobile SDK"])
 v1_router.include_router(beat_capture_sdk_router, tags=["External: Mobile SDK"])

@@ -2170,3 +2170,17 @@ summaries, workout statistics and `/timeseries` at `1day`/`1week`/`1month` from 
   account only when the account's source holds an exact twin (same user, provider, category and external_id),
   moving scores, details and session aggregates the keeper lacks onto it. Samples and records without an
   external_id are left alone: nothing matches them exactly. Dry run by default; `--apply` deletes.
+
+## Users move between instances one at a time, by id, without their vendor tokens
+
+- **Area**: backend, docs
+- **Status**: active
+- **Why**: moving the home server's data to Container Services by dump and restore replaces the target
+  database and needs Container Services to run `pg_restore`. `GET /users/{user_id}/transfer-export` and
+  `POST /users/transfers` copy one user over the API instead, every row under its own id, so the hubs' links
+  stay valid and the target keeps its other users. Vendor OAuth tokens are left behind and their connections
+  arrive `expired`: the participant re-enrols, and the callback updates the same connection by the vendor's
+  account id. Rows already on the target are skipped, never overwritten, so a transfer can be re-run. The two
+  instances must have identical columns (refused by name otherwise); series type ids are mapped by code. Job
+  state lives in Redis for 30 days rather than a table: a transfer is an operation, not a record.
+  [dev-guides/user-transfer](../dev-guides/user-transfer.mdx).

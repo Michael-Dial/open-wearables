@@ -158,6 +158,12 @@ into an instance that is later overwritten has to be redone. Database ids (users
 connections, data sources) survive the move, so every pointer the two hubs hold into
 OW stays valid; only the base URL and the API key change.
 
+**Per user instead:** `POST /users/transfers` on Container Services pulls chosen users from
+homelab over the API, under the same ids, without replacing the target database or needing
+Container Services to restore anything
+([dev-guides/user-transfer](../dev-guides/user-transfer.mdx)). The rest of this section is the
+whole-database route.
+
 Svix is not deployed on Container Services, so only the `open-wearables` database
 moves, not `svix`. `MASTER_KEY` decrypts env-file values, not database columns, so
 nothing in the dump depends on it.

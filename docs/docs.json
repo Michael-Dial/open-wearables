@@ -173,6 +173,7 @@
               "dev-guides/aggregator-deduplication",
               "dev-guides/workout-export",
               "dev-guides/manual-reference-import",
+              "dev-guides/user-transfer",
               "dev-guides/data-migrations",
               "dev-guides/ngrok-setup"
             ]
