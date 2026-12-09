@@ -35,6 +35,8 @@ class TestDisabled:
         with patch.object(settings, "otel_enabled", True):
             assert otel.export_enabled() is False
 
+    # Spawns a fresh interpreter that imports the app (~4-5 s idle); the global 10 s cap trips on a busy runner.
+    @pytest.mark.timeout(120)
     def test_disabled_export_starts_no_threads_and_sets_no_provider(self) -> None:
         code = (
             "import threading\n"

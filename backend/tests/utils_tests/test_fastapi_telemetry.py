@@ -108,6 +108,8 @@ print("PROBE_REPORT " + json.dumps({
 """
 
 
+# Spawns a fresh interpreter that imports the app (~4-5 s idle); the global 10 s cap trips on a busy runner.
+@pytest.mark.timeout(120)
 @pytest.mark.parametrize("install_providers", ["0", "1"])
 def test_fastapi_telemetry_stays_off(install_providers: str) -> None:
     env = {key: value for key, value in os.environ.items() if not key.startswith("OTEL_")} | {

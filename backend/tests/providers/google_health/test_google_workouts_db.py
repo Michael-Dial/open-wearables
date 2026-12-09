@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
+import pytest
 from sqlalchemy.orm import Session
 
 from app.models import DataSource, EventRecord
@@ -81,6 +82,8 @@ def test_a_resync_refreshes_details_without_announcing(db: Session) -> None:
     assert sorted(r.workout_detail.energy_burned for r in db.query(EventRecord).all()) == [400, 450]
 
 
+# 3,000 rows in one load: ~2.5 s idle, past the global 10 s cap on a busy runner.
+@pytest.mark.timeout(60)
 def test_a_batch_past_the_bind_parameter_limit_is_stored(db: Session) -> None:
     # A workout detail binds 22 parameters, so 3,000 in one INSERT would pass PostgreSQL's 65,535.
     user = UserFactory()

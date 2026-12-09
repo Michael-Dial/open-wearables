@@ -198,6 +198,8 @@ class TestLegacyOutputUnchanged:
 
         assert "alert" not in json.loads(capsys.readouterr().out)
 
+    # Spawns a fresh interpreter that imports the app (~4-5 s idle); the global 10 s cap trips on a busy runner.
+    @pytest.mark.timeout(120)
     def test_app_import_keeps_the_previous_stdlib_setup(self) -> None:
         """Importing app.main in a fresh process prints library lines as before, app lines as JSON."""
         code = (

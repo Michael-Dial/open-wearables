@@ -353,6 +353,8 @@ class TestDiscovery:
 
         assert [type(exc) for exc in reported] == [ImportError]
 
+    # Spawns a fresh interpreter that imports the app (~4-5 s idle); the global 10 s cap trips on a busy runner.
+    @pytest.mark.timeout(120)
     def test_importing_the_api_does_not_discover_extensions(self) -> None:
         # Discovery must wait until main.py has configured logging and Sentry; it is cached,
         # so a run triggered by an import would log its results before either exists.
