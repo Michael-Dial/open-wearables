@@ -1,0 +1,295 @@
+# CI for the public fork, on CircleCI's hosted executors.
+#
+# GitHub Actions is switched off on this fork (see docs in the PR that added
+# this file), so these jobs mirror .github/workflows/ci.yml. Keep the two in
+# step: a job added there should be added here.
+#
+# Every job runs on every push and skips itself when nothing it covers changed
+# against main, the way the `changes` job gates the GitHub workflow.
+version: 2.1
+
+commands:
+  skip-unless-changed:
+    description: Halt the job, green, when none of `paths` changed against main.
+    parameters:
+      paths:
+        type: string
+    steps:
+      - run:
+          name: Skip unless << parameters.paths >> changed
+          command: |
+            if [ "$CIRCLE_BRANCH" = "main" ]; then
+              base=HEAD~1
+            else
+              git fetch --quiet --force origin "+refs/heads/main:refs/remotes/origin/main"
+              base=$(git merge-base origin/main HEAD)
+            fi
+            if git diff --quiet "$base" HEAD -- << parameters.paths >>; then
+              echo "Nothing under << parameters.paths >> changed against $base; skipping."
+              circleci-agent step halt
+            fi
+
+  uv-setup:
+    description: Install uv and the project's dependencies, cached by uv.lock.
+    parameters:
+      dir:
+        type: string
+      sync:
+        type: string
+        default: ""
+    steps:
+      - run: pip install --quiet --root-user-action=ignore uv
+      - restore_cache:
+          keys:
+            - uv-<< parameters.dir >>-{{ arch }}-{{ checksum "<< parameters.dir >>/uv.lock" }}
+      - run:
+          name: uv sync << parameters.sync >>
+          working_directory: << parameters.dir >>
+          command: uv sync << parameters.sync >>
+      - save_cache:
+          key: uv-<< parameters.dir >>-{{ arch }}-{{ checksum "<< parameters.dir >>/uv.lock" }}
+          paths:
+            - ~/.cache/uv
+
+  bun-setup:
+    steps:
+      - run:
+          name: Install Bun 1.4.0
+          command: |
+            curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.0"
+            echo 'export PATH="$HOME/.bun/bin:$PATH"' >> "$BASH_ENV"
+      - restore_cache:
+          keys:
+            - bun-{{ arch }}-{{ checksum "frontend/bun.lock" }}
+      - run:
+          working_directory: frontend
+          command: bun install --frozen-lockfile
+      - save_cache:
+          key: bun-{{ arch }}-{{ checksum "frontend/bun.lock" }}
+          paths:
+            - ~/.bun/install/cache
+
+  pnpm-setup:
+    steps:
+      - run:
+          name: Enable pnpm 10.13.1
+          command: sudo corepack enable && corepack prepare pnpm@10.13.1 --activate
+      - restore_cache:
+          keys:
+            - pnpm-{{ arch }}-{{ checksum "frontend-react/pnpm-lock.yaml" }}
+      - run:
+          working_directory: frontend-react
+          command: pnpm install --frozen-lockfile
+      - save_cache:
+          key: pnpm-{{ arch }}-{{ checksum "frontend-react/pnpm-lock.yaml" }}
+          paths:
+            - ~/.local/share/pnpm/store
+
+executors:
+  py314:
+    docker:
+      - image: python:3.14-bookworm
+    environment:
+      UV_PYTHON_DOWNLOADS: never
+  py313:
+    docker:
+      - image: python:3.13-bookworm
+    environment:
+      UV_PYTHON_DOWNLOADS: never
+  node:
+    docker:
+      - image: cimg/node:22.14
+
+jobs:
+  backend-build:
+    executor: py314
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: "backend scripts"}
+      - uv-setup: {dir: backend}
+
+  backend-code-quality:
+    executor: py314
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: "backend scripts"}
+      - uv-setup: {dir: backend, sync: "--group code-quality --extra otel"}
+      - run: {name: ruff check, working_directory: backend, command: uv run ruff check}
+      - run: {name: ruff format, working_directory: backend, command: uv run ruff format --check}
+      - run: {name: ty check, working_directory: backend, command: uv run ty check}
+
+  backend-openapi-spec:
+    executor: py314
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: "backend scripts docs/openapi.json"}
+      - uv-setup: {dir: backend}
+      - run:
+          name: docs/openapi.json is up to date
+          working_directory: backend
+          environment:
+            SECRET_KEY: placeholder-not-a-real-secret-key-for-tooling
+          command: uv run python scripts/export_openapi.py --check
+
+  backend-test:
+    # 4 vCPU: pytest-xdist runs up to 4 workers, and the app-importing tests
+    # need the headroom.
+    resource_class: large
+    docker:
+      - image: python:3.14-bookworm
+        environment:
+          UV_PYTHON_DOWNLOADS: never
+          ENV: test
+          TEST_DATABASE_URL: postgresql+psycopg://open-wearables:open-wearables@localhost:5432/open_wearables_test
+          TEST_REDIS_URL: redis://localhost:6379/0
+          SECRET_KEY: test-secret-key-for-ci-at-least-32-chars
+          MASTER_KEY: dGVzdC1tYXN0ZXIta2V5LWZvci10ZXN0aW5nLW9ubHk=
+      - image: postgres:18
+        environment:
+          POSTGRES_USER: open-wearables
+          POSTGRES_PASSWORD: open-wearables
+          POSTGRES_DB: open_wearables_test
+      - image: redis:7
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: "backend scripts"}
+      - uv-setup: {dir: backend, sync: "--group dev --extra otel"}
+      - run:
+          name: Wait for Postgres
+          command: |
+            for i in $(seq 1 30); do
+              python -c "import socket; socket.create_connection(('localhost', 5432), 1)" 2>/dev/null && exit 0
+              sleep 1
+            done
+            echo "Postgres did not come up" >&2; exit 1
+      - run:
+          name: Tests with coverage
+          working_directory: backend
+          command: |
+            mkdir -p test-results
+            uv run pytest --cov=app --cov-report=xml --cov-report=term-missing --junitxml=test-results/junit.xml
+      - run:
+          name: OpenTelemetry tests without the otel extra
+          working_directory: backend
+          command: |
+            uv sync --group dev
+            uv run pytest tests/utils_tests/test_otel_wiring.py tests/utils_tests/test_otel_export.py
+      - store_test_results:
+          path: backend/test-results
+      - store_artifacts:
+          path: backend/coverage.xml
+
+  backend-migrations:
+    executor: py314
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: "backend scripts"}
+      - uv-setup: {dir: backend}
+      - run:
+          name: Migration chain
+          working_directory: backend
+          command: |
+            git fetch --quiet --force origin "+refs/heads/main:refs/remotes/origin/main"
+            uv run python scripts/check_migrations.py --base origin/main
+
+  mcp-build:
+    executor: py313
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: mcp}
+      - uv-setup: {dir: mcp}
+
+  mcp-code-quality:
+    executor: py313
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: mcp}
+      - uv-setup: {dir: mcp, sync: "--group code-quality"}
+      - run: {name: ruff check, working_directory: mcp, command: uv run ruff check}
+      - run: {name: ruff format, working_directory: mcp, command: uv run ruff format --check}
+      - run: {name: ty check, working_directory: mcp, command: uv run ty check}
+
+  mcp-test:
+    executor: py313
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: mcp}
+      - uv-setup: {dir: mcp, sync: "--group dev"}
+      - run: {name: pytest, working_directory: mcp, command: uv run pytest -v}
+
+  frontend-build:
+    executor: node
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: frontend}
+      - bun-setup
+      - run: {name: Type check, working_directory: frontend, command: bun run check}
+      - run: {name: Build, working_directory: frontend, command: bun run build}
+
+  frontend-lint:
+    executor: node
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: frontend}
+      - bun-setup
+      - run: {name: eslint, working_directory: frontend, command: bun run lint}
+
+  frontend-format-check:
+    executor: node
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: frontend}
+      - bun-setup
+      - run: {name: prettier, working_directory: frontend, command: bun run format:check}
+
+  frontend-test:
+    executor: node
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: frontend}
+      - bun-setup
+      - restore_cache:
+          keys:
+            - playwright-{{ arch }}-{{ checksum "frontend/bun.lock" }}
+      - run:
+          name: Install Playwright Chromium
+          working_directory: frontend
+          command: |
+            sudo env "PATH=$PATH" bunx playwright install-deps chromium
+            bunx playwright install chromium
+      - save_cache:
+          key: playwright-{{ arch }}-{{ checksum "frontend/bun.lock" }}
+          paths:
+            - ~/.cache/ms-playwright
+      - run: {name: Unit and component tests, working_directory: frontend, command: bun run test:unit --run}
+      - run: {name: End-to-end tests, working_directory: frontend, command: bunx playwright test}
+      - store_artifacts:
+          path: frontend/playwright-report
+
+  # The fork's React dashboard; see docs/fork/DECISIONS.md.
+  frontend-react:
+    executor: node
+    steps:
+      - checkout
+      - skip-unless-changed: {paths: frontend-react}
+      - pnpm-setup
+      - run: {name: Build, working_directory: frontend-react, command: pnpm run build}
+      - run: {name: oxlint, working_directory: frontend-react, command: pnpm run lint}
+      - run: {name: prettier, working_directory: frontend-react, command: pnpm run format:check}
+
+workflows:
+  ci:
+    jobs:
+      - backend-build
+      - backend-code-quality
+      - backend-openapi-spec
+      - backend-test
+      - backend-migrations
+      - mcp-build
+      - mcp-code-quality
+      - mcp-test
+      - frontend-build
+      - frontend-lint
+      - frontend-format-check
+      - frontend-test
+      - frontend-react
