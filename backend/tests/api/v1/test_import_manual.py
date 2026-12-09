@@ -15,11 +15,21 @@ from uuid import UUID, uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.models import EventRecord, SeriesSample, User
-from app.schemas.enums import ProviderName
+from app.models import (
+    DataSource,
+    DataTypeCoverage,
+    Device,
+    DeviceHistory,
+    DeviceLinkProposal,
+    EventRecord,
+    SeriesSample,
+    SeriesTypeDefinition,
+    User,
+)
+from app.schemas.enums import ProviderName, SeriesType, get_series_type_id
 from app.services.provider_settings_service import listed_providers
 from app.services.providers.factory import ProviderFactory
-from tests.factories import UserConnectionFactory
+from tests.factories import DataPointSeriesFactory, DataSourceFactory, UserConnectionFactory
 
 NIGHT = datetime(2026, 10, 5, 22, 0, tzinfo=timezone.utc)
 SLEEP_WINDOW = {"start_date": "2026-10-05T00:00:00Z", "end_date": "2026-10-07T00:00:00Z"}
@@ -625,3 +635,344 @@ class TestManualProviderIsUnlisted:
         response = client.get("/api/v1/meta/coverage")
         assert response.status_code == 200, response.text
         assert "manual" not in response.json()["providers"]
+
+
+STRAP_LABEL = "Polar H10 253AC921"
+STRAP = {
+    "manufacturer": "Polar",
+    "model": "Polar H10",
+    "serial": "253AC921",
+    "firmware": "5.0.0",
+    "device_type": "chest_strap",
+}
+HUB_APP = "edu.osu.hpc.validationhub"
+OVERNIGHT = "overnight reference: ECG strap RR, recorded by the study app"
+
+
+def _beats(count: int, first_rr: float = 812.0, start: datetime = NIGHT) -> list[dict]:
+    """Consecutive beats, each stamped at the R wave that closes it, microseconds kept."""
+    out, at = [], start
+    for i in range(count):
+        rr = first_rr + (i % 7) * 13.5
+        at = at + timedelta(microseconds=int(rr * 1000))
+        out.append({"recorded_at": at.isoformat(), "value": rr})
+    return out
+
+
+def _import_strap(client: TestClient, user: User, headers: dict[str, str], **body: object) -> dict:
+    payload = {
+        "device_label": STRAP_LABEL,
+        "series_type": "rr_interval",
+        "samples": _beats(6),
+        "device": STRAP,
+        "writing_app": HUB_APP,
+        "collection": OVERNIGHT,
+        "provenance": "hub-strap-rec-1",
+        **body,
+    }
+    response = client.post(f"/api/v1/users/{user.id}/import/manual/series", headers=headers, json=payload)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _withdraw(client: TestClient, user: User, headers: dict[str, str], tag: str, **params: str) -> dict:
+    response = client.delete(f"/api/v1/users/{user.id}/import/manual/provenance/{tag}", headers=headers, params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+class TestAUnitThatNamesItself:
+    """A reference strap read over Bluetooth by a study's app states its maker, model, serial and firmware.
+
+    The defect this guards against is a strap's beats filed under the wrong unit: a label is a
+    person's words, a serial is the unit's own. So the serial keys the data source and is a strong
+    identity on the registry device, and a second strap of the same model is a second of each.
+    """
+
+    def test_it_is_one_source_keyed_by_its_serial_with_what_it_stated(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        result = _import_strap(client, user, api_key_header)
+
+        source = db.get(DataSource, UUID(result["data_source_id"]))
+        assert source is not None
+        assert (source.provider_device_id, source.device_manufacturer, source.device_model, source.source) == (
+            "253AC921",
+            "Polar",
+            "Polar H10",
+            STRAP_LABEL,
+        )
+        assert (source.software_version, source.device_type, source.source_app_id) == ("5.0.0", "chest_strap", HUB_APP)
+        assert str(source.user_connection_id) == result["connection_id"]
+
+    def test_reads_say_which_unit_which_app_and_what_it_was_collected_as(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        result = _import_strap(client, user, api_key_header)
+
+        rows = _timeseries(client, user, api_key_header, "rr_interval")
+        assert len(rows) == 6
+        assert {(r["source"]["provider_device_id"], r["source"]["device"]) for r in rows} == {("253AC921", "Polar H10")}
+        assert {r["source"]["data_source_id"] for r in rows} == {result["data_source_id"]}
+        assert {json.dumps(r["provenance"], sort_keys=True) for r in rows} == {
+            json.dumps(
+                {
+                    "platform": None,
+                    "recording_method": None,
+                    "writing_app": HUB_APP,
+                    "import_batch": "hub-strap-rec-1",
+                    "collection": OVERNIGHT,
+                },
+                sort_keys=True,
+            )
+        }
+        [connection] = _connections(client, user, api_key_header)
+        assert connection["account_type"] == "reference"
+
+    def test_the_registry_holds_it_as_a_device_with_its_serial_and_firmware(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        result = _import_strap(client, user, api_key_header)
+
+        source = db.get(DataSource, UUID(result["data_source_id"]))
+        assert source is not None
+        assert source.device_id is not None
+        device = db.get(Device, source.device_id)
+        assert device is not None
+        assert (device.serial, device.firmware_version, device.device_type) == ("253AC921", "5.0.0", "chest_strap")
+        claims = {(i.route, i.id_kind, i.id_value, i.confidence) for i in device.identities}
+        assert ("manual", "serial", "253AC921", "strong") in claims
+
+    def test_another_write_from_the_same_unit_lands_on_the_same_source(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        first = _import_strap(client, user, api_key_header)
+        later = _beats(4, start=NIGHT + timedelta(hours=1))
+        second = _import_strap(client, user, api_key_header, samples=later, provenance="hub-strap-rec-2")
+        again = _import_strap(client, user, api_key_header)
+
+        assert second["data_source_id"] == first["data_source_id"] == again["data_source_id"]
+        assert (again["inserted"], again["updated"]) == (0, 6)
+        assert db.query(DataSource).filter(DataSource.user_id == user.id).count() == 1
+        assert db.query(Device).filter(Device.user_id == user.id).count() == 1
+
+    def test_a_second_unit_of_the_same_model_is_a_second_source_and_a_second_device(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        # A participant's replacement strap: same maker, same model, another serial.
+        first = _import_strap(client, user, api_key_header)
+        second = _import_strap(
+            client,
+            user,
+            api_key_header,
+            device_label="Polar H10 3F00B1C2",
+            device={**STRAP, "serial": "3F00B1C2"},
+            samples=_beats(3, start=NIGHT + timedelta(days=1)),
+            provenance="hub-strap-rec-2",
+        )
+
+        assert first["data_source_id"] != second["data_source_id"]
+        a = db.get(DataSource, UUID(first["data_source_id"]))
+        b = db.get(DataSource, UUID(second["data_source_id"]))
+        assert a is not None
+        assert b is not None
+        assert a.device_id is not None
+        assert b.device_id is not None
+        assert a.device_id != b.device_id
+        assert {db.get(Device, a.device_id).serial, db.get(Device, b.device_id).serial} == {"253AC921", "3F00B1C2"}  # type: ignore[union-attr]
+        # Sharing a model string is what identical units do; it is not a question for a person.
+        assert db.query(DeviceLinkProposal).filter(DeviceLinkProposal.user_id == user.id).count() == 0
+
+    def test_firmware_follows_the_unit_and_the_history_keeps_the_old(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        first = _import_strap(client, user, api_key_header)
+        _import_strap(client, user, api_key_header, device={**STRAP, "firmware": "5.1.0"}, provenance="hub-strap-rec-2")
+
+        source = db.get(DataSource, UUID(first["data_source_id"]))
+        assert source is not None
+        assert source.device_id is not None
+        db.refresh(source)
+        assert source.software_version == "5.1.0"
+        device = db.get(Device, source.device_id)
+        assert device is not None
+        db.refresh(device)
+        assert device.firmware_version == "5.1.0"
+        changes = [
+            (h.old_value, h.new_value, h.actor)
+            for h in db.query(DeviceHistory)
+            .filter(DeviceHistory.device_id == device.id, DeviceHistory.field == "firmware_version")
+            .order_by(DeviceHistory.created_at)
+        ]
+        assert changes == [(None, "5.0.0", "manual-import"), ("5.0.0", "5.1.0", "manual-import")]
+
+    def test_a_serial_a_person_entered_on_the_device_is_kept(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        result = _import_strap(client, user, api_key_header)
+        source = db.get(DataSource, UUID(result["data_source_id"]))
+        assert source is not None
+        assert source.device_id is not None
+        device = db.get(Device, source.device_id)
+        assert device is not None
+        device.serial = "C8-12345 (box label)"
+        db.commit()
+
+        _import_strap(client, user, api_key_header, provenance="hub-strap-rec-2")
+
+        db.refresh(device)
+        assert device.serial == "C8-12345 (box label)"
+
+    def test_rows_sent_under_the_label_alone_are_not_adopted_by_the_unit(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        # The label does not say which unit wrote those rows; filing them under this serial would be a guess.
+        unnamed = _import_series(client, user, api_key_header, device_label=STRAP_LABEL, series_type="rr_interval")
+        named = _import_strap(client, user, api_key_header)
+
+        assert unnamed["data_source_id"] != named["data_source_id"]
+        old = db.get(DataSource, UUID(unnamed["data_source_id"]))
+        assert old is not None
+        assert old.provider_device_id is None
+
+    def test_a_unit_must_state_maker_model_and_serial(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        for broken in ({**STRAP, "serial": ""}, {**STRAP, "serial": " 253AC921"}, {"model": "Polar H10"}):
+            response = client.post(
+                f"/api/v1/users/{user.id}/import/manual/series",
+                headers=api_key_header,
+                json={
+                    "device_label": STRAP_LABEL,
+                    "series_type": "rr_interval",
+                    "samples": _beats(1),
+                    "device": broken,
+                },
+            )
+            assert response.status_code == 422, broken
+        assert db.query(SeriesSample).count() == 0
+
+    def test_two_beats_in_one_second_are_two_rows(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        # At 120 bpm every second holds two beats; a key truncated to the second would keep one of them.
+        beats = [
+            {"recorded_at": "2026-10-05T22:00:00.104000+00:00", "value": 498},
+            {"recorded_at": "2026-10-05T22:00:00.601000+00:00", "value": 497},
+            {"recorded_at": "2026-10-05T22:00:01.100500+00:00", "value": 499.5},
+        ]
+        result = _import_strap(client, user, api_key_header, samples=beats)
+
+        assert (result["inserted"], result["updated"]) == (3, 0)
+        rows = _timeseries(client, user, api_key_header, "rr_interval")
+        assert [(r["timestamp"][17:26], r["value"]) for r in rows] == [
+            ("00.104000", 498),
+            ("00.601000", 497),
+            ("01.100500", 499.5),
+        ]
+
+
+class TestWithdraw:
+    """A manual write leaves by its tag: a night filed under the wrong participant, or one about to be re-placed."""
+
+    def test_the_tagged_rows_and_records_go_and_nothing_else(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        kept = _import_strap(client, user, api_key_header, provenance="hub-strap-rec-2")
+        _import_strap(client, user, api_key_header, samples=_beats(5, start=NIGHT + timedelta(hours=2)))
+        _import_sleep(client, user, api_key_header, provenance="hub-strap-rec-1")
+        _import_sleep(client, user, api_key_header, device_label="Muse S", provenance="history-a")
+
+        result = _withdraw(client, user, api_key_header, "hub-strap-rec-1")
+
+        assert (result["series_rows_deleted"], result["records_deleted"]) == (5, 1)
+        rows = _timeseries(client, user, api_key_header, "rr_interval")
+        assert {r["provenance"]["import_batch"] for r in rows} == {"hub-strap-rec-2"}
+        assert len(rows) == 6
+        assert [s["source"]["device"] for s in _sleep_sessions(client, user, api_key_header)] == ["Muse S"]
+        # The sources stay: they are the record of which unit was seen.
+        assert kept["data_source_id"] in result["data_source_ids"]
+        assert db.get(DataSource, UUID(kept["data_source_id"])) is not None
+
+    def test_withdrawing_again_deletes_nothing_and_says_so(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        _import_strap(client, user, api_key_header)
+        _withdraw(client, user, api_key_header, "hub-strap-rec-1")
+
+        again = _withdraw(client, user, api_key_header, "hub-strap-rec-1")
+
+        assert (again["series_rows_deleted"], again["records_deleted"], again["data_source_ids"]) == (0, 0, [])
+
+    def test_a_providers_own_rows_never_match_even_with_the_same_key(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        garmin = DataSourceFactory(user=user, provider=ProviderName.GARMIN, device_model="fenix 8")
+        definition = db.get(SeriesTypeDefinition, get_series_type_id(SeriesType.heart_rate))
+        DataPointSeriesFactory(
+            data_source=garmin,
+            series_type=definition,
+            recorded_at=NIGHT,
+            value=55,
+            provider_metadata={"provenance": "hub-strap-rec-1"},
+        )
+        db.commit()
+        _import_strap(client, user, api_key_header)
+
+        result = _withdraw(client, user, api_key_header, "hub-strap-rec-1")
+
+        assert result["series_rows_deleted"] == 6
+        assert db.query(SeriesSample).filter(SeriesSample.data_source_id == garmin.id).count() == 1
+
+    def test_a_named_account_narrows_it_and_must_be_this_users_manual_one(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        reference = _import_strap(client, user, api_key_header)
+        validation = client.put(f"/api/v1/users/{user.id}/import/manual/accounts/validation", headers=api_key_header)
+        assert validation.status_code == 200, validation.text
+        worn_account = validation.json()["connection_id"]
+        _import_series(
+            client,
+            user,
+            api_key_header,
+            device_label="Whoop BLE-1",
+            connection_id=worn_account,
+            provenance="hub-strap-rec-1",
+        )
+
+        result = _withdraw(client, user, api_key_header, "hub-strap-rec-1", connection_id=worn_account)
+
+        assert result["series_rows_deleted"] == 5
+        assert (
+            db.query(SeriesSample).filter(SeriesSample.data_source_id == UUID(reference["data_source_id"])).count() == 6
+        )
+        garmin = UserConnectionFactory(user=user, provider="garmin")
+        db.commit()
+        for foreign in (str(garmin.id), str(uuid4())):
+            response = client.delete(
+                f"/api/v1/users/{user.id}/import/manual/provenance/hub-strap-rec-1",
+                headers=api_key_header,
+                params={"connection_id": foreign},
+            )
+            assert response.status_code == 404, foreign
+
+    def test_coverage_goes_when_nothing_manual_is_left(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        _import_strap(client, user, api_key_header)
+        assert db.query(DataTypeCoverage).filter(DataTypeCoverage.user_id == user.id).count() > 0
+
+        _withdraw(client, user, api_key_header, "hub-strap-rec-1")
+
+        db.expire_all()
+        assert db.query(DataTypeCoverage).filter(DataTypeCoverage.user_id == user.id).count() == 0
+
+    def test_a_tag_is_a_slug_the_user_must_exist_and_it_needs_a_credential(
+        self, client: TestClient, db: Session, user: User, api_key_header: dict[str, str]
+    ) -> None:
+        bad = client.delete(f"/api/v1/users/{user.id}/import/manual/provenance/Not%20A%20Tag", headers=api_key_header)
+        assert bad.status_code == 422
+        unknown = client.delete(f"/api/v1/users/{uuid4()}/import/manual/provenance/x", headers=api_key_header)
+        assert unknown.status_code == 404
+        anonymous = client.delete(f"/api/v1/users/{user.id}/import/manual/provenance/x")
+        assert anonymous.status_code == 401

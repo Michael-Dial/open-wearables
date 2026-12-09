@@ -75,8 +75,16 @@ class TestTimeseries:
                 "platform": "HEALTH_CONNECT",
                 "recording_method": "PASSIVELY_MEASURED",
                 "writing_app": "com.garmin.android.apps.connectmobile",
+                "import_batch": None,
+                "collection": None,
             },
-            62: {"platform": "FITBIT", "recording_method": "PASSIVELY_MEASURED", "writing_app": None},
+            62: {
+                "platform": "FITBIT",
+                "recording_method": "PASSIVELY_MEASURED",
+                "writing_app": None,
+                "import_batch": None,
+                "collection": None,
+            },
             63: None,
         }
 

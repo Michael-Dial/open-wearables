@@ -2214,3 +2214,47 @@ summaries, workout statistics and `/timeseries` at `1day`/`1week`/`1month` from 
 - **Why**: `app/algorithms` is gone; the fork's `sleep_onset.py` (sleep onset metrics for sleep details) moved
   to `app/utils/sleep_onset.py`. Fork tests of the internal score recompute were removed with the feature.
   Provider scores, stored internal scores and the fork's recovery summaries are unchanged.
+
+## Manual series: a unit that names itself, what it was collected as, and withdrawing a write
+
+- **Area**: backend, docs
+- **Status**: active
+- **On conflict**: keep ours (fork-only files: `app/schemas/manual_import.py`,
+  `app/services/manual_import_service.py`, `app/api/routes/v1/import_manual.py`,
+  `app/services/devices/detection.py`; `app/schemas/utils/provenance.py` gains two fields).
+- **Why**: the HPC Validation Hub's own app now records the reference chest strap (a Polar H10)
+  over Bluetooth and the hub writes its beats here through the manual import. Until now the strap
+  was a label (`Polar H10 253AC921` as both device_model and source): OW could not say which maker,
+  which serial or which firmware, and the registry device was keyed by that string. Three changes:
+
+  **`device` on a series write** (`manufacturer`, `model`, `serial`, `firmware`, `device_type`):
+  what the unit states about itself, not what a person typed. The serial is the data source's
+  `provider_device_id` (so one unit is one source whatever it is called) and a STRONG `serial`
+  identity on the registry device; firmware is the source's `software_version` and the device's
+  `firmware_version`, each change a `device_history` row (a run spanning a firmware update
+  compares two things). A serial a person entered on the device is never replaced. Rows written
+  earlier under a label that differs from the unit's model are not adopted: the label does not say
+  which unit wrote them.
+
+  **Detection never joins two serials on a model string.** A participant's replacement strap
+  shares the first one's model string; detection matched that weak claim and filed the second
+  strap under the first strap's device, and the shared model string then raised a link proposal.
+  Now a model-string match is refused when the found device holds a different strong claim of
+  the same kind on the same route, and a weak claim another unit already holds raises no proposal
+  when the ingest carried a strong one. This applies to every route with a strong claim
+  (Oura's config id, HealthKit device ids, Garmin summary prefixes): two units, two devices, as the
+  module's "over-split, never over-merge" rule already said.
+
+  **`writing_app` and `collection`** go on every row (`provider_metadata.application`,
+  `.collection`) beside the existing `provenance` tag, and reads show all three in `provenance`
+  (`writing_app`, `collection`, `import_batch`). A reader of OW alone can then tell an overnight
+  criterion recording made by the study's app from a device under test.
+
+  **`DELETE /users/{user_id}/import/manual/provenance/{tag}`** deletes the rows and records a tag
+  wrote, searching only the user's `manual` sources (optionally one account). Before it a write
+  could not leave: a night filed under the wrong participant stayed there, and a recording placed
+  again under a new method could not replace its rows (the upsert key is the instant, and a
+  re-placed beat lands on another one). Sources are kept; event coverage is recomputed; series
+  coverage is cleared only when nothing manual is left.
+
+  Also pinned by a test: two beats in one second are two rows (the key is the full instant).

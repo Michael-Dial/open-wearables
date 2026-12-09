@@ -37,7 +37,7 @@ from app.constants.devices_map import (
     reconcile_device_type,
 )
 from app.database import DbSession
-from app.models import DataSource, Device, EventRecord, UserConnection
+from app.models import DataSource, Device, DeviceIdentity, EventRecord, UserConnection
 from app.repositories.device_repository import SYSTEM_ACTOR, DeviceRepository
 from app.schemas.enums import (
     STRONG_IDENTITY_KINDS,
@@ -147,8 +147,13 @@ class DeviceDetectionService:
         if device is None:
             return None
 
+        identified = any(c.kind in STRONG_IDENTITY_KINDS and c.confidence is IdentityConfidence.STRONG for c in claims)
         for claim in claims:
             if self.repo.add_claim(db_session, device, claim, actor=actor) is None:
+                # A weak claim (the model string) is shared by identical units by definition, so another
+                # unit holding it is not a sign that this one is the same: the strong claim decided that.
+                if identified and claim.confidence is not IdentityConfidence.STRONG:
+                    continue
                 other = self.repo.find_by_claim(db_session, data_source.user_id, claim)
                 if other is not None and other.id != device.id:
                     conflicts.add(other.id)
@@ -421,7 +426,9 @@ class DeviceDetectionService:
         group_claim = next((c for c in claims if c.kind in kinds and c.route == provider), None)
         if group_claim is not None:
             found = self.repo.find_by_claim(db_session, user_id, group_claim)
-            if found is not None:
+            # Not a device that a strong claim already identifies as another unit: two straps
+            # of one model share the model string, and the serials are what tell them apart.
+            if found is not None and not self._another_unit(db_session, found, strong):
                 return found, conflicts
             if (found := self._find_by_writer_name(db_session, user_id, provider, data_source, writer)) is not None:
                 return found, conflicts
@@ -474,6 +481,25 @@ class DeviceDetectionService:
                 detected=True,
             )
         return device, conflicts
+
+    def _another_unit(self, db_session: DbSession, device: Device, strong: list[IdentityClaim]) -> bool:
+        """Whether ``device`` holds a strong identity of a kind these claims state, with another value.
+
+        A strong claim distinguishes two same-model units, so a device that holds a different one
+        of the same kind on the same route is the other unit, whatever model string they share.
+        """
+        if not strong:
+            return False
+        held = {
+            (i.route, i.id_kind, i.id_value)
+            for i in db_session.query(DeviceIdentity).filter(DeviceIdentity.device_id == device.id).all()
+            if i.confidence == IdentityConfidence.STRONG.value
+        }
+        for claim in strong:
+            same_kind = {value for route, kind, value in held if route == claim.route and kind == claim.kind.value}
+            if same_kind and claim.value not in same_kind:
+                return True
+        return False
 
     def _find_by_writer_name(
         self,

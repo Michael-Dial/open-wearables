@@ -164,6 +164,30 @@ class TestStrongClaims:
         assert first.device_id is not None
         assert first.device_id == second.device_id
 
+    def test_two_units_of_one_model_with_their_own_ids_are_two_devices(self, db: Session, user: User) -> None:
+        """A shared model string never joins two units that each state their own strong id.
+
+        Two rings of one model, or a participant's replacement strap: the model string is what
+        identical units share by definition, so matching it would file the second unit's history
+        under the first with no symptom. Nor is the shared string a question for a person.
+        """
+
+        def ring(config_id: str) -> IdentityClaim:
+            return IdentityClaim(
+                route=ProviderName.OURA.value,
+                kind=DeviceIdentityKind.OURA_CONFIG_ID,
+                value=config_id,
+                confidence=IdentityConfidence.STRONG,
+            )
+
+        first = _ensure(db, user, ProviderName.OURA, "Oura Ring 4", "oura", claims=[ring("ring-a")])
+        replacement = _ensure(db, user, ProviderName.OURA, "Oura Ring 4", "oura-2", claims=[ring("ring-b")])
+
+        assert first.device_id is not None
+        assert replacement.device_id is not None
+        assert first.device_id != replacement.device_id
+        assert DeviceRepository().pending_proposals(db, user.id) == []
+
     def test_a_weak_claim_alone_never_creates_a_device(self, db: Session, user: User) -> None:
         """An app bundle id names a writer, not a unit."""
         source = _ensure(db, user, ProviderName.APPLE, None, "com.ouraring.oura")

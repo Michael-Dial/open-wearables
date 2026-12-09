@@ -10551,7 +10551,7 @@
           "External: Manual Reference Import"
         ],
         "summary": "Import Manual Series",
-        "description": "Import time-series samples from a reference instrument that has no provider.\n\nRows go through the same upsert every provider uses, keyed on (data source,\nseries type, second), so sending a file twice changes nothing and a corrected\nvalue replaces the old one. They read back from `/users/{user_id}/timeseries`\nand the bulk export with `route` `manual.samples`, or `manual.windows` when\n`interval_seconds` was given, which is also stored on each row.\n\n404 when `connection_id` is not a manual connection of this user; 409 when\nnone is named and the user holds several manual accounts but not exactly one\nclassified `reference`.",
+        "description": "Import time-series samples from a reference instrument that has no provider.\n\nRows go through the same upsert every provider uses, keyed on (data source,\nseries type, instant to the microsecond), so sending a file twice changes nothing,\na corrected value replaces the old one, and two beats in one second are two rows.\n\nA write that names its `device` (an instrument read over Bluetooth that stated its\nmaker, model, serial and firmware) is filed by the serial: one unit is one data\nsource and one registry device, and a second unit of the same model is another.\n`writing_app` and `collection` are stored on every row and read back as\n`provenance.writing_app` and `provenance.collection`; the `provenance` tag reads back\nas `provenance.import_batch` and withdraws the whole write\n(`DELETE /users/{user_id}/import/manual/provenance/{tag}`). They read back from `/users/{user_id}/timeseries`\nand the bulk export with `route` `manual.samples`, or `manual.windows` when\n`interval_seconds` was given, which is also stored on each row.\n\n404 when `connection_id` is not a manual connection of this user; 409 when\nnone is named and the user holds several manual accounts but not exactly one\nclassified `reference`.",
         "operationId": "import_manual_series_api_v1_users__user_id__import_manual_series_post",
         "security": [
           {
@@ -10713,6 +10713,120 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ManualAccount"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{user_id}/import/manual/provenance/{provenance}": {
+      "delete": {
+        "tags": [
+          "External: Manual Reference Import"
+        ],
+        "summary": "Withdraw Manual Import",
+        "description": "Withdraw a manual import: delete every row and record this user's manual accounts hold under the tag.\n\nThe tag is the `provenance` the import was sent with (reads show it as `provenance.import_batch`). Only\nthe user's `manual` data sources are searched, so a provider's own data never matches; `connection_id`\nnarrows the search to one manual account. The data sources themselves are kept. Withdrawing a tag that\nmatches nothing deletes nothing and answers with zero counts, so a caller may repeat it.\n\n404 when the user is unknown, or `connection_id` is not a manual connection of this user.",
+        "operationId": "withdraw_manual_import_api_v1_users__user_id__import_manual_provenance__provenance__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "provenance",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._:-]{0,63}$",
+              "title": "Provenance"
+            }
+          },
+          {
+            "name": "connection_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this manual account.",
+              "title": "Connection Id"
+            },
+            "description": "Only this manual account."
+          },
+          {
+            "name": "X-Open-Wearables-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Open-Wearables-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualWithdrawResult"
                 }
               }
             }
@@ -24819,6 +24933,65 @@
         "type": "object",
         "title": "ManualAccountEnsure"
       },
+      "ManualDevice": {
+        "properties": {
+          "manufacturer": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Manufacturer",
+            "description": "The maker (`Polar`)."
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Model",
+            "description": "The model as the unit names it (`Polar H10`). Stored as the data source's device_model."
+          },
+          "serial": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^\\S(.*\\S)?$",
+            "title": "Serial",
+            "description": "The unit's own identifier (an H10's sensor id, `253AC921`). Stored as the data source's provider_device_id and as a strong `serial` identity on the registry device, so two units of one model are two sources and two devices."
+          },
+          "firmware": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmware",
+            "description": "Firmware as the unit reports it. Kept as the data source's software_version (newest wins)."
+          },
+          "device_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeviceType"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What kind of device it is (`chest_strap`)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "manufacturer",
+          "model",
+          "serial"
+        ],
+        "title": "ManualDevice",
+        "description": "The physical unit that measured a manual write, as the unit states itself.\n\nFor an instrument read over Bluetooth by a study's own app (a reference chest strap): its\nmaker, model, serial and firmware come from the unit (its advertised name and Device\nInformation service), not from a person. With it the data source is keyed by the serial\nrather than by the label, so one unit stays one source whatever it is called, and the\ndevice registry holds it as a device with that serial."
+      },
       "ManualSampleIn": {
         "properties": {
           "recorded_at": {
@@ -24868,7 +25041,7 @@
             "maxLength": 100,
             "minLength": 1,
             "title": "Device Label",
-            "description": "The instrument, as a person names it (\"PSG - Compumedics Grael\", \"Polar H10 via Kubios\", \"Muse S\"). Becomes the data source's device_model and source, so two instruments are two sources and a night from one never merges with the same night from the other."
+            "description": "The instrument, as a person names it (\"PSG - Compumedics Grael\", \"Polar H10 via Kubios\", \"Muse S\"). Becomes the data source's device_model and source, so two instruments are two sources and a night from one never merges with the same night from the other. A series write that names its `device` keeps the label as the source only; the device's model is the device_model."
           },
           "series_type": {
             "$ref": "#/components/schemas/SeriesType"
@@ -24925,6 +25098,44 @@
             ],
             "title": "Provenance",
             "description": "The batch this write belongs to (`sleep-hub-history-2026-11`), stored on every record or row it writes as `provider_metadata.provenance`. It names where a backfilled measurement came from, and lets a whole import be found and withdrawn later without touching what the instrument sent live."
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManualDevice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The unit that measured the rows, when it identified itself. Omitted: the data source is keyed by `device_label` alone, as before."
+          },
+          "writing_app": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writing App",
+            "description": "The bundle or package id of the app that recorded the rows (`edu.osu.hpc.validationhub`). Stored as the data source's source_app_id and on every row, where reads show it as `provenance.writing_app`."
+          },
+          "collection": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection",
+            "description": "How and for what these rows were collected, in the importer's words (`overnight reference: ECG strap RR, recorded by the study app`). Stored on every row and shown on reads as `provenance.collection`, so a reader of OW alone can tell a study's criterion recording from a device under test."
           }
         },
         "type": "object",
@@ -25100,7 +25311,7 @@
             "maxLength": 100,
             "minLength": 1,
             "title": "Device Label",
-            "description": "The instrument, as a person names it (\"PSG - Compumedics Grael\", \"Polar H10 via Kubios\", \"Muse S\"). Becomes the data source's device_model and source, so two instruments are two sources and a night from one never merges with the same night from the other."
+            "description": "The instrument, as a person names it (\"PSG - Compumedics Grael\", \"Polar H10 via Kubios\", \"Muse S\"). Becomes the data source's device_model and source, so two instruments are two sources and a night from one never merges with the same night from the other. A series write that names its `device` keeps the label as the source only; the device's model is the device_model."
           },
           "stages": {
             "items": {
@@ -25261,6 +25472,41 @@
         ],
         "title": "ManualSleepTotals",
         "description": "A night's totals as the instrument stated them, for an instrument that published no stage timeline."
+      },
+      "ManualWithdrawResult": {
+        "properties": {
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          },
+          "series_rows_deleted": {
+            "type": "integer",
+            "title": "Series Rows Deleted",
+            "description": "Time-series rows that carried the tag and are gone."
+          },
+          "records_deleted": {
+            "type": "integer",
+            "title": "Records Deleted",
+            "description": "Event records (manual sleep nights) that carried the tag and are gone."
+          },
+          "data_source_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Data Source Ids",
+            "description": "The data sources the deleted rows and records were filed under. The sources themselves are kept."
+          }
+        },
+        "type": "object",
+        "required": [
+          "provenance",
+          "series_rows_deleted",
+          "records_deleted",
+          "data_source_ids"
+        ],
+        "title": "ManualWithdrawResult"
       },
       "Meal": {
         "properties": {
@@ -30104,11 +30350,37 @@
             "title": "Writing App",
             "description": "Package name of the app that wrote the reading, where the provider states it.",
             "example": "com.garmin.android.apps.connectmobile"
+          },
+          "import_batch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Batch",
+            "description": "The batch tag a manual import stored on the reading (its `provenance`): what withdraws it (`DELETE /users/{user_id}/import/manual/provenance/{tag}`).",
+            "example": "hub-strap-6f1c0b7e"
+          },
+          "collection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection",
+            "description": "How and for what a manual import says the reading was collected, in the importer's words.",
+            "example": "overnight reference: ECG strap RR, recorded by the study app"
           }
         },
         "type": "object",
         "title": "SourceProvenance",
-        "description": "How one reading reached its provider, as the provider's own record of it says.\n\nOnly Google Health states this today. Its ``dataSource`` names the platform that\nuploaded each point into Google's cloud, so a Health Connect reading read through\nthe Google Health API shows ``platform: HEALTH_CONNECT``. That is the cloud copy of\nHealth Connect data, as opposed to the ``health_connect`` provider, which holds what\nthe mobile SDK read from the phone. Values are Google's, verbatim."
+        "description": "How one reading reached its provider, as the provider's own record of it says.\n\nOnly Google Health states this today. Its ``dataSource`` names the platform that\nuploaded each point into Google's cloud, so a Health Connect reading read through\nthe Google Health API shows ``platform: HEALTH_CONNECT``. That is the cloud copy of\nHealth Connect data, as opposed to the ``health_connect`` provider, which holds what\nthe mobile SDK read from the phone. Values are Google's, verbatim.\n\nA manual import states its own: the app that recorded the rows (``writing_app``), its batch\ntag (``import_batch``) and what the rows were collected as (``collection``)."
       },
       "StorageEstimate": {
         "properties": {

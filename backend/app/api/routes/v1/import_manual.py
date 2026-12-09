@@ -1,6 +1,7 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Path, Query, status
 
 from app.database import DbSession
 from app.schemas.enums import AccountType
@@ -11,6 +12,7 @@ from app.schemas.manual_import import (
     ManualSeriesImportResult,
     ManualSleepImportResult,
     ManualSleepStagesImport,
+    ManualWithdrawResult,
 )
 from app.services import ApiKeyDep
 from app.services.manual_import_service import (
@@ -67,8 +69,16 @@ def import_manual_series(
     """Import time-series samples from a reference instrument that has no provider.
 
     Rows go through the same upsert every provider uses, keyed on (data source,
-    series type, second), so sending a file twice changes nothing and a corrected
-    value replaces the old one. They read back from `/users/{user_id}/timeseries`
+    series type, instant to the microsecond), so sending a file twice changes nothing,
+    a corrected value replaces the old one, and two beats in one second are two rows.
+
+    A write that names its `device` (an instrument read over Bluetooth that stated its
+    maker, model, serial and firmware) is filed by the serial: one unit is one data
+    source and one registry device, and a second unit of the same model is another.
+    `writing_app` and `collection` are stored on every row and read back as
+    `provenance.writing_app` and `provenance.collection`; the `provenance` tag reads back
+    as `provenance.import_batch` and withdraws the whole write
+    (`DELETE /users/{user_id}/import/manual/provenance/{tag}`). They read back from `/users/{user_id}/timeseries`
     and the bulk export with `route` `manual.samples`, or `manual.windows` when
     `interval_seconds` was given, which is also stored on each row.
 
@@ -111,3 +121,26 @@ def ensure_manual_account(
         account_label=connection.account_label,
         created=created,
     )
+
+
+@router.delete("/users/{user_id}/import/manual/provenance/{provenance}")
+def withdraw_manual_import(
+    user_id: UUID,
+    provenance: Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9._:-]{0,63}$")],
+    db: DbSession,
+    _api_key: ApiKeyDep,
+    connection_id: Annotated[UUID | None, Query(description="Only this manual account.")] = None,
+) -> ManualWithdrawResult:
+    """Withdraw a manual import: delete every row and record this user's manual accounts hold under the tag.
+
+    The tag is the `provenance` the import was sent with (reads show it as `provenance.import_batch`). Only
+    the user's `manual` data sources are searched, so a provider's own data never matches; `connection_id`
+    narrows the search to one manual account. The data sources themselves are kept. Withdrawing a tag that
+    matches nothing deletes nothing and answers with zero counts, so a caller may repeat it.
+
+    404 when the user is unknown, or `connection_id` is not a manual connection of this user.
+    """
+    try:
+        return manual_import_service.withdraw(db, user_id, provenance, connection_id)
+    except ManualConnectionNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

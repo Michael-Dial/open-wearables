@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from app.schemas.enums import SeriesType
+from app.schemas.enums import DeviceType, SeriesType
 from app.utils.dates import ZoneOffset
 
 DeviceLabel = Annotated[
@@ -18,7 +18,8 @@ DeviceLabel = Annotated[
         description=(
             'The instrument, as a person names it ("PSG - Compumedics Grael", "Polar H10 via Kubios", '
             '"Muse S"). Becomes the data source\'s device_model and source, so two instruments are two '
-            "sources and a night from one never merges with the same night from the other."
+            "sources and a night from one never merges with the same night from the other. A series write that "
+            "names its `device` keeps the label as the source only; the device's model is the device_model."
         ),
     ),
 ]
@@ -39,6 +40,66 @@ ConnectionId = Annotated[
         description=(
             "The user's `manual` connection to file under. Omitted: the user's existing manual "
             "connection, created with account_type `reference` if there is none yet."
+        ),
+    ),
+]
+
+
+class ManualDevice(BaseModel):
+    """The physical unit that measured a manual write, as the unit states itself.
+
+    For an instrument read over Bluetooth by a study's own app (a reference chest strap): its
+    maker, model, serial and firmware come from the unit (its advertised name and Device
+    Information service), not from a person. With it the data source is keyed by the serial
+    rather than by the label, so one unit stays one source whatever it is called, and the
+    device registry holds it as a device with that serial.
+    """
+
+    manufacturer: str = Field(min_length=1, max_length=100, description="The maker (`Polar`).")
+    model: str = Field(
+        min_length=1,
+        max_length=100,
+        description="The model as the unit names it (`Polar H10`). Stored as the data source's device_model.",
+    )
+    serial: str = Field(
+        min_length=1,
+        max_length=100,
+        pattern=r"^\S(.*\S)?$",
+        description=(
+            "The unit's own identifier (an H10's sensor id, `253AC921`). Stored as the data source's "
+            "provider_device_id and as a strong `serial` identity on the registry device, so two units of one "
+            "model are two sources and two devices."
+        ),
+    )
+    firmware: str | None = Field(
+        None,
+        min_length=1,
+        max_length=50,
+        description="Firmware as the unit reports it. Kept as the data source's software_version (newest wins).",
+    )
+    device_type: DeviceType | None = Field(None, description="What kind of device it is (`chest_strap`).")
+
+
+WritingApp = Annotated[
+    str | None,
+    Field(
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
+        description=(
+            "The bundle or package id of the app that recorded the rows (`edu.osu.hpc.validationhub`). Stored as "
+            "the data source's source_app_id and on every row, where reads show it as `provenance.writing_app`."
+        ),
+    ),
+]
+Collection = Annotated[
+    str | None,
+    Field(
+        min_length=1,
+        max_length=200,
+        description=(
+            "How and for what these rows were collected, in the importer's words "
+            "(`overnight reference: ECG strap RR, recorded by the study app`). Stored on every row and shown on "
+            "reads as `provenance.collection`, so a reader of OW alone can tell a study's criterion recording "
+            "from a device under test."
         ),
     ),
 ]
@@ -176,6 +237,15 @@ class ManualSeriesImport(BaseModel):
         None, description="The local offset to stamp on every row, `+HH:MM`. Default: each sample's own offset."
     )
     provenance: Provenance = None
+    device: ManualDevice | None = Field(
+        None,
+        description=(
+            "The unit that measured the rows, when it identified itself. Omitted: the data source is keyed by "
+            "`device_label` alone, as before."
+        ),
+    )
+    writing_app: WritingApp = None
+    collection: Collection = None
 
 
 class ManualSeriesImportResult(BaseModel):
@@ -202,3 +272,12 @@ class ManualAccount(BaseModel):
     account_type: str | None
     account_label: str | None
     created: bool = Field(description="Whether this call created the account.")
+
+
+class ManualWithdrawResult(BaseModel):
+    provenance: str
+    series_rows_deleted: int = Field(description="Time-series rows that carried the tag and are gone.")
+    records_deleted: int = Field(description="Event records (manual sleep nights) that carried the tag and are gone.")
+    data_source_ids: list[UUID] = Field(
+        description="The data sources the deleted rows and records were filed under. The sources themselves are kept."
+    )

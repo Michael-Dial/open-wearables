@@ -17,18 +17,25 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+from sqlalchemy import delete, exists, select
+
 from app.config import settings
 from app.constants.sleep import SleepStageType
 from app.database import DbSession
-from app.models import DataSource, UserConnection
-from app.repositories.data_source_repository import DataSourceRepository
+from app.models import DataSource, EventRecord, SeriesSample, UserConnection
+from app.repositories.data_source_repository import DataSourceIdentity, DataSourceRepository
+from app.repositories.data_type_coverage_repository import data_type_coverage_repository
+from app.repositories.device_repository import DeviceRepository
 from app.schemas.auth import ConnectionStatus
 from app.schemas.enums import AccountType, EventCategory, ProviderName, SampleRoute
+from app.schemas.enums.device_registry import DeviceIdentityKind, IdentityConfidence
 from app.schemas.manual_import import (
+    ManualDevice,
     ManualSeriesImport,
     ManualSeriesImportResult,
     ManualSleepImportResult,
     ManualSleepStagesImport,
+    ManualWithdrawResult,
 )
 from app.schemas.model_crud.activities import (
     EventRecordCreate,
@@ -36,6 +43,7 @@ from app.schemas.model_crud.activities import (
     SleepStage,
     TimeSeriesSampleCreate,
 )
+from app.services.devices.identity import IdentityClaim
 from app.services.event_record_service import event_record_service
 from app.services.outgoing_webhooks.events import on_connection_created
 from app.services.timeseries_service import timeseries_service
@@ -46,6 +54,8 @@ from app.utils.structured_logging import StructuredLogger, get_logger
 
 MANUAL_PROVIDER = ProviderName.MANUAL.value
 REFERENCE_ACCOUNT_LABEL = "Reference instruments (manual import)"
+# Who the device registry's history names for what a manual write stated about a unit.
+MANUAL_IMPORT_ACTOR = "manual-import"
 
 # The sleep stages that count toward total sleep, as the SDK path counts them.
 _ASLEEP = (SleepStageType.SLEEPING, SleepStageType.LIGHT, SleepStageType.DEEP, SleepStageType.REM)
@@ -206,6 +216,89 @@ class ManualImportService:
         assert source is not None, "the write that just happened created this data source"
         return source.id
 
+    def _series_source_of(
+        self,
+        db_session: DbSession,
+        user_id: UUID,
+        connection: UserConnection,
+        label: str,
+        model: str,
+        serial: str | None,
+        writing_app: str | None,
+    ) -> UUID:
+        """The data source a series write just filed under, found the way ingest matched it."""
+        if serial is None and writing_app is None:
+            return self._data_source_of(db_session, user_id, connection, label)
+        identity = DataSourceIdentity(user_id, model, label, serial, writing_app)
+        source = self.data_source_repo.find_for_identity(db_session, ProviderName.MANUAL, identity, connection.id)
+        assert source is not None, "the write that just happened created this data source"
+        return source.id
+
+    def _ensure_unit_source(
+        self,
+        db_session: DbSession,
+        user_id: UUID,
+        connection: UserConnection,
+        label: str,
+        device: ManualDevice,
+        writing_app: str | None,
+    ) -> DataSource:
+        """The data source of a unit that named itself, keyed by its serial, with the registry told who it is.
+
+        Through the single-record path rather than the bulk one, because only it carries what the unit
+        stated beyond its identity: firmware (newest wins on the source) and the serial as a STRONG
+        identity claim, which is what keeps a participant's replacement strap of the same model a second
+        device instead of pooling it into the first (detection: a model string never joins two serials).
+        The registry device's serial and firmware are filled from the unit's own report, each change a
+        history row: a serial a person entered is never replaced; firmware follows the unit, because a run
+        spanning a firmware update compares two things and the history is where that shows.
+
+        A source written earlier under the label alone is not adopted when the unit's model differs from
+        that label: the label does not say which unit it was, and guessing would file one unit's rows under
+        another's serial. (When model and label are the same string, OW's ordinary rule for a source that
+        gains its id applies and the source is stamped with the serial.)
+        """
+        source = self.data_source_repo.ensure_data_source(
+            db_session,
+            user_id,
+            ProviderName.MANUAL,
+            user_connection_id=connection.id,
+            device_model=device.model.strip(),
+            software_version=device.firmware,
+            source=label,
+            identity_claims=[
+                IdentityClaim(
+                    route=MANUAL_PROVIDER,
+                    kind=DeviceIdentityKind.SERIAL,
+                    value=device.serial[:255],
+                    confidence=IdentityConfidence.STRONG,
+                )
+            ],
+            reported_type=device.device_type,
+            provider_device_id=device.serial,
+            source_app_id=writing_app,
+            device_manufacturer=device.manufacturer.strip(),
+        )
+        if source.device_id is not None:
+            devices = DeviceRepository()
+            unit = devices.get(db_session, source.device_id)
+            if unit is not None:
+                changes: dict[str, str | None] = {}
+                if unit.serial is None:
+                    changes["serial"] = device.serial
+                if device.firmware and unit.firmware_version != device.firmware:
+                    changes["firmware_version"] = device.firmware
+                if changes:
+                    devices.update_fields(
+                        db_session,
+                        unit,
+                        changes,
+                        actor=MANUAL_IMPORT_ACTOR,
+                        reason="Stated by the unit in a manual import",
+                    )
+        db_session.flush()
+        return source
+
     def import_sleep_stages(
         self, db_session: DbSession, user_id: UUID, payload: ManualSleepStagesImport
     ) -> ManualSleepImportResult:
@@ -340,16 +433,28 @@ class ManualImportService:
     ) -> ManualSeriesImportResult:
         """Time-series rows through the ordinary bulk upsert, so a re-import is a no-op.
 
-        Rows are keyed on (data source, series type, second); the importer's instrument
-        label is the data source, so the same file sent twice changes nothing and a
-        corrected value replaces the old one. A declared window goes on every row
+        Rows are keyed on (data source, series type, instant to the microsecond, as sent),
+        so two beats in one second are two rows, the same file sent twice changes nothing
+        and a corrected value replaces the old one. The data source is the importer's
+        instrument label, or the unit's serial when the write names its `device`. A declared window goes on every row
         (`interval_seconds`) and files the rows under the window-kind feed, which is
         what ranks them against a point sample on the same second.
         """
         connection = self.resolve_connection(db_session, user_id, payload.connection_id)
         label = payload.device_label.strip()
+        device = payload.device
+        model = device.model.strip() if device else label
+        serial = device.serial if device else None
         route = SampleRoute.MANUAL_WINDOWS if payload.interval_seconds else SampleRoute.MANUAL_SAMPLES
-        metadata = _metadata(payload.provenance, interval_seconds=payload.interval_seconds)
+        metadata = _metadata(
+            payload.provenance,
+            interval_seconds=payload.interval_seconds,
+            # Under the key reads already show as `provenance.writing_app` (SourceProvenance).
+            application=payload.writing_app,
+            collection=payload.collection,
+        )
+        if device is not None:
+            self._ensure_unit_source(db_session, user_id, connection, label, device, payload.writing_app)
         creators = [
             TimeSeriesSampleCreate(
                 route=route,
@@ -357,7 +462,11 @@ class ManualImportService:
                 provider=MANUAL_PROVIDER,
                 user_connection_id=connection.id,
                 source=label,
-                device_model=label,
+                device_model=model,
+                provider_device_id=serial,
+                source_app_id=payload.writing_app,
+                device_manufacturer=device.manufacturer if device else None,
+                device_type=device.device_type if device else None,
                 recorded_at=sample.recorded_at,
                 zone_offset=payload.zone_offset or _offset_of(sample.recorded_at),
                 value=sample.value,
@@ -382,12 +491,111 @@ class ManualImportService:
         )
         return ManualSeriesImportResult(
             connection_id=connection.id,
-            data_source_id=self._data_source_of(db_session, user_id, connection, label),
+            data_source_id=self._series_source_of(
+                db_session, user_id, connection, label, model, serial, payload.writing_app
+            ),
             series_type=payload.series_type,
             route=route.value,
             received=len(creators),
             inserted=counts.inserted,
             updated=counts.updated,
+        )
+
+    def withdraw(
+        self, db_session: DbSession, user_id: UUID, provenance: str, connection_id: UUID | None = None
+    ) -> ManualWithdrawResult:
+        """Delete every row and record a manual import tagged ``provenance`` for this user, and nothing else.
+
+        The way a write that should not be there leaves: a recording filed under the wrong participant,
+        or one about to be placed again under a new method, whose new rows would otherwise sit beside the
+        old ones (the upsert key is the instant, and a re-placed beat lands on another). Only the user's
+        `manual` sources are searched, so a provider's live data can never match; ``connection_id``
+        narrows it to one manual account. The data sources stay, empty or not: they are the record of
+        which unit was seen, and the device registry points at them.
+
+        Idempotent: withdrawing a tag that matches nothing deletes nothing and says so. Event coverage is
+        recomputed from what is left; series coverage is a widen-only span, cleared when the user's manual
+        account holds no series row at all and otherwise left as it was (it may overstate, as after
+        ``delete_connection_data``).
+        """
+        user_service.get(db_session, user_id, raise_404=True)
+        if connection_id is not None:
+            connection = user_connection_service.get_account(db_session, user_id, connection_id)
+            if connection is None or connection.provider != MANUAL_PROVIDER:
+                raise ManualConnectionNotFoundError(f"No manual connection {connection_id} for this user")
+        sources = select(DataSource.id).where(DataSource.user_id == user_id, DataSource.provider == ProviderName.MANUAL)
+        if connection_id is not None:
+            sources = sources.where(DataSource.user_connection_id == connection_id)
+
+        series_sources = (
+            db_session.execute(
+                delete(SeriesSample)
+                .where(
+                    SeriesSample.data_source_id.in_(sources),
+                    SeriesSample.provider_metadata["provenance"].astext == provenance,
+                )
+                .returning(SeriesSample.data_source_id)
+            )
+            .scalars()
+            .all()
+        )
+        records = db_session.execute(
+            delete(EventRecord)
+            .where(
+                EventRecord.data_source_id.in_(sources),
+                EventRecord.provider_metadata["provenance"].astext == provenance,
+            )
+            .returning(EventRecord.data_source_id, EventRecord.category)
+        ).all()
+
+        if records:
+            data_type_coverage_repository.refresh_events(
+                db_session, {(user_id, MANUAL_PROVIDER, category) for _, category in records}
+            )
+        if series_sources:
+            manual_series_left = db_session.scalar(
+                select(
+                    exists().where(
+                        SeriesSample.data_source_id.in_(
+                            select(DataSource.id).where(
+                                DataSource.user_id == user_id, DataSource.provider == ProviderName.MANUAL
+                            )
+                        )
+                    )
+                )
+            )
+            manual_records_left = db_session.scalar(
+                select(
+                    exists().where(
+                        EventRecord.data_source_id.in_(
+                            select(DataSource.id).where(
+                                DataSource.user_id == user_id, DataSource.provider == ProviderName.MANUAL
+                            )
+                        )
+                    )
+                )
+            )
+            if not manual_series_left and not manual_records_left:
+                data_type_coverage_repository.delete_for_provider(db_session, user_id, MANUAL_PROVIDER)
+        db_session.commit()
+
+        touched = sorted({*series_sources, *(source for source, _ in records)}, key=str)
+        self.logger.info(
+            "Withdrew a manual import",
+            provider=MANUAL_PROVIDER,
+            action="manual_withdraw",
+            user_id=str(user_id),
+            provenance=provenance,
+            connection_id=str(connection_id) if connection_id else None,
+            series_rows_deleted=len(series_sources),
+            records_deleted=len(records),
+            data_source_ids=[str(t) for t in touched],
+        )
+        return ManualWithdrawResult(
+            provenance=provenance,
+            series_rows_deleted=len(series_sources),
+            records_deleted=len(records),
+            data_source_ids=touched,
         )
 
 
